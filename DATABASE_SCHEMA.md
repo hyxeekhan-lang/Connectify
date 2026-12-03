@@ -2,7 +2,7 @@
 
 ## Safety status
 
-The application defines a provisional Drizzle schema under PostgreSQL schema `connectify`. The existing Neon database was not inspected, no migration was generated, and no database command was run. Review the real database schema and migration history before generating or applying any change.
+The application defines its Drizzle schema under PostgreSQL schema `connectify`. The initial migration was reviewed and applied to Neon only after a read-only check confirmed that the target schema had no existing relations or custom types and no Drizzle migration journal. It created three enums and 21 tables, indexes, and foreign keys; it contains no drop or data-modification statements.
 
 ## Defined tables
 
@@ -21,7 +21,7 @@ Relationships and constraints are declared in `src/lib/db/schema.ts`. The schema
 1. Obtain a read-only schema export from the existing Neon environment, or use an isolated non-production database.
 2. Compare existing tables, constraints, indexes, extensions, and data before changing `drizzle.config.ts` or the proposed schema.
 3. Generate SQL with `npm run db:generate` only after dependencies are installed and the schema has been reviewed.
-4. Review the generated SQL for destructive operations and name/schema collisions.
-5. Apply only to an approved non-production database first; production migration requires explicit approval and a recovery plan.
+4. Review the generated SQL for destructive operations and name/schema collisions. The current initial migration contains only schema/type/table/index/foreign-key creation statements.
+5. Before applying to another database, confirm the target `connectify` schema has no existing objects or data.
 
-`npm run db:migrate` exists but has not been run. Never use it against an unknown or production database without that review.
+The initial migration was applied with Drizzle's migrator, which records it in the Drizzle migration journal. Never apply it to another database without checking the target schema first.

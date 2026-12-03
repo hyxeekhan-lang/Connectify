@@ -2,7 +2,7 @@
 
 Connectify is a WhatsApp-inspired messaging application built with Next.js, React, TypeScript, PostgreSQL, and Socket.IO. The project keeps the original static prototype and assets while adding a database-backed application, authenticated APIs, and a responsive chat workspace.
 
-> **Project status:** The production app is deployed on Vercel and its Neon connection passes the health check. Google sign-in is implemented; enable the Google provider and authorize the deployed domain in Firebase before using it. The Drizzle schema has not been migrated to production and remains provisional. There are currently no automated test files.
+> **Project status:** The production app is deployed on Vercel and its Neon connection and initial schema migration are verified. Google sign-in is implemented; enable the Google provider and authorize the deployed domain in Firebase before using it. There are currently no automated test files.
 
 ## Contents
 
@@ -222,7 +222,7 @@ See [DEPLOYMENT.md](./DEPLOYMENT.md) for the full environment-variable and hosti
 - `npm run lint` completes with non-blocking warnings, primarily for image optimization and navigation.
 - The production build completed on Vercel, and the deployed login page and Neon health endpoint were verified.
 - `npm test` currently finds no test files; no automated test suite is present.
-- The Neon connection is configured, but production schema migrations have not been applied. Cloudinary, SMTP, and the separate realtime service have not been configured.
+- The Neon connection and initial schema migration are configured. Cloudinary, SMTP, and the separate realtime service have not been configured.
 - Firebase Google sign-in requires enabling the Google provider and adding the deployed domain to Firebase Authentication's authorized domains.
 - Voice/video calling, media statuses, push notifications, and some message-management UI actions remain incomplete.
 
