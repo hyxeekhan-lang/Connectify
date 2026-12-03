@@ -217,6 +217,34 @@
   margin-top: auto;
 }
 
+.sidebarAccountNav {
+  display: grid;
+  gap: 4px;
+}
+
+.sidebarAccountLink {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 11px;
+  padding: 0 12px;
+  border-radius: 11px;
+  color: var(--muted);
+  text-decoration: none;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.sidebarAccountLink:hover {
+  background: var(--mint);
+  color: var(--green-strong);
+}
+
+.sidebarAccountLink svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
 .themeControl {
   position: relative;
 }
@@ -1638,6 +1666,7 @@
 
   .brand span,
   .navItem > span:not(.navBadge),
+  .sidebarAccountLink > span,
   .themeButton > span,
   .themeButton > svg:last-child,
   .accountText,
@@ -1666,6 +1695,15 @@
   .sidebarBottom {
     justify-items: center;
     width: 100%;
+  }
+
+  .sidebarAccountNav {
+    width: 100%;
+  }
+
+  .sidebarAccountLink {
+    justify-content: center;
+    padding: 0;
   }
 
   .themeControl {

@@ -4,6 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { GoogleAuthProvider, signInWithPopup, signOut } from "@firebase/auth";
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  MessageCircle,
+  ShieldCheck,
+  UsersRound,
+  Zap,
+} from "lucide-react";
 import { getFirebaseAuth } from "@/lib/firebase/client";
 import { PhoneNumberField } from "@/components/phone-number-field";
 import { isPhoneCountryCode, normalizePhoneNumber } from "@/lib/phone";
@@ -25,6 +34,7 @@ export default function AuthForm({
   const [otpSent, setOtpSent] = useState(false);
   const [otpStatus, setOtpStatus] = useState("");
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const isRegister = mode === "register";
 
   async function sendPhoneCode() {
@@ -162,13 +172,61 @@ export default function AuthForm({
   }
 
   return (
-    <main className="auth-page">
-      <section className="auth-card" aria-labelledby="auth-title">
+    <main className={`auth-page ${isRegister ? "" : "auth-login-page"}`}>
+      <section
+        className={`auth-card ${isRegister ? "" : "auth-login-card"}`}
+        aria-labelledby="auth-title"
+      >
+        {!isRegister && (
+          <aside className="auth-login-intro">
+            <Link className="auth-login-brand" href="/" aria-label="Connectify home">
+              <span className="auth-login-logo" aria-hidden="true">
+                <MessageCircle />
+              </span>
+              <span>Connectify</span>
+            </Link>
+            <h2>
+              Welcome <em>back</em>
+            </h2>
+            <p>Sign in to continue your conversations and stay close to the people who matter.</p>
+            <div className="auth-login-illustration" aria-hidden="true">
+              <div className="auth-login-phone">
+                <div className="auth-login-phone-header">
+                  <span className="auth-login-avatar">A</span>
+                  <span><b>Alex Morgan</b><small>online now</small></span>
+                  <i />
+                </div>
+                <div className="auth-login-chat-lines">
+                  <span>Hey! Are you free later?</span>
+                  <span>Absolutely, let&apos;s catch up.</span>
+                  <span>Perfect! Talk soon ✨</span>
+                </div>
+                <div className="auth-login-compose">
+                  <span>Write a message…</span>
+                  <MessageCircle aria-hidden="true" />
+                </div>
+              </div>
+              <span className="auth-login-float auth-login-float-one"><MessageCircle /></span>
+              <span className="auth-login-float auth-login-float-two"><span /></span>
+            </div>
+            <div className="auth-login-features">
+              <span><ShieldCheck aria-hidden="true" />Private chats</span>
+              <span><Zap aria-hidden="true" />Instant messages</span>
+              <span><UsersRound aria-hidden="true" />Stay connected</span>
+            </div>
+          </aside>
+        )}
+        <div className={isRegister ? undefined : "auth-login-content"}>
+          {!isRegister && (
+            <div className="auth-login-top">
+              New to Connectify? <Link href="/signup">Create account <ArrowRight aria-hidden="true" /></Link>
+            </div>
+          )}
         <Link className="auth-brand" href="/" aria-label="Connectify home">
           <span className="auth-logo" aria-hidden="true">C</span>
           <span>Connectify</span>
         </Link>
-        <h1 id="auth-title">{isRegister ? "Create your account" : "Welcome back"}</h1>
+        <h1 id="auth-title">{isRegister ? "Create your account" : "Sign in"}</h1>
         <p className="auth-subtitle">
           {isRegister ? "Create a secure account to start connecting." : "Sign in to continue to your conversations."}
         </p>
@@ -227,14 +285,26 @@ export default function AuthForm({
           )}
           <label>
             <span>Password</span>
-            <input
-              name="password"
-              type="password"
-              autoComplete={isRegister ? "new-password" : "current-password"}
-              minLength={isRegister ? 10 : 1}
-              maxLength={72}
-              required
-            />
+            <div className={isRegister ? undefined : "auth-password-field"}>
+              <input
+                name="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete={isRegister ? "new-password" : "current-password"}
+                minLength={isRegister ? 10 : 1}
+                maxLength={72}
+                required
+              />
+              {!isRegister && (
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((visible) => !visible)}
+                >
+                  {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                </button>
+              )}
+            </div>
           </label>
           {isRegister && (
             <label>
@@ -273,6 +343,7 @@ export default function AuthForm({
           <Link href={isRegister ? "/login" : "/signup"}>{isRegister ? "Sign in" : "Create account"}</Link>
         </p>
         <p className="auth-security">Your password is protected and never stored in plain text.</p>
+        </div>
       </section>
     </main>
   );

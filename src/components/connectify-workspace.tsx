@@ -23,9 +23,12 @@ import {
   Video,
   Phone,
   X,
+  UserRound,
 } from "lucide-react";
 import { io, type Socket } from "socket.io-client";
+import Link from "next/link";
 import { phoneCountryOptions } from "@/lib/phone";
+import { mergeMessagesById } from "@/lib/chat-message-utils";
 import {
   type FormEvent,
   type ChangeEvent,
@@ -417,6 +420,11 @@ export default function ConnectifyWorkspace({
   const messageInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const realtimeSocketRef = useRef<Socket | null>(null);
+  const joinedConversationsRef = useRef(new Set<string>());
+  const messagesLoadingRef = useRef(new Set<string>());
+  const realtimeMessagesDuringLoadRef = useRef(
+    new Map<string, Map<string, ChatMessage>>(),
+  );
   const typingTimeoutRef = useRef<number | null>(null);
   const typingConversationRef = useRef<string | null>(null);
   const selectedChatIdRef = useRef<string | null>(selectedChatId);
@@ -608,6 +616,7 @@ export default function ConnectifyWorkspace({
     const realtimeUrl = process.env.NEXT_PUBLIC_REALTIME_URL;
     if (!realtimeUrl) return;
     const controller = new AbortController();
+    const joinedConversations = joinedConversationsRef.current;
     let socket: Socket | null = null;
     void (async () => {
       try {
@@ -632,8 +641,11 @@ export default function ConnectifyWorkspace({
         });
         realtimeSocketRef.current = socket;
         socket.on("connect", () => setRealtimeStatus("connected"));
-        socket.on("disconnect", () => setRealtimeStatus("connecting"));
-        socket.on("connect_error", () => setRealtimeStatus("connecting"));
+        socket.on("disconnect", () => {
+          joinedConversations.clear();
+          setRealtimeStatus("unavailable");
+        });
+        socket.on("connect_error", () => setRealtimeStatus("unavailable"));
         socket.on("message:new", (input: unknown) => {
           const message = parseMessage(input);
           if (!message) return;
@@ -642,12 +654,20 @@ export default function ConnectifyWorkspace({
               ? input.conversationId
               : "";
           if (!conversationId) return;
+          if (messagesLoadingRef.current.has(conversationId)) {
+            const duringLoad =
+              realtimeMessagesDuringLoadRef.current.get(conversationId) ??
+              new Map<string, ChatMessage>();
+            duringLoad.set(message.id, message);
+            realtimeMessagesDuringLoadRef.current.set(conversationId, duringLoad);
+          }
           if (selectedChatIdRef.current === conversationId) {
             setMessagesByChat((current) => {
               const existing = current[conversationId] ?? [];
-              return existing.some((item) => item.id === message.id)
+              const merged = mergeMessagesById(existing, [message]);
+              return merged.length === existing.length
                 ? current
-                : { ...current, [conversationId]: [...existing, message] };
+                : { ...current, [conversationId]: merged };
             });
             setMessagesStatus("loaded");
           } else {
@@ -814,6 +834,7 @@ export default function ConnectifyWorkspace({
     return () => {
       controller.abort();
       socket?.disconnect();
+      joinedConversations.clear();
       if (realtimeSocketRef.current === socket) realtimeSocketRef.current = null;
       if (typingTimeoutRef.current !== null) {
         window.clearTimeout(typingTimeoutRef.current);
@@ -830,7 +851,13 @@ export default function ConnectifyWorkspace({
       "conversation:join",
       { conversationId: selectedChatId },
       (result: { ok: boolean; error?: string }) => {
-        if (!result.ok) setRealtimeStatus("unavailable");
+        if (!result.ok) {
+          joinedConversationsRef.current.delete(selectedChatId);
+          setRealtimeStatus("unavailable");
+          return;
+        }
+        joinedConversationsRef.current.add(selectedChatId);
+        setRealtimeStatus("connected");
       },
     );
     setTypingUserId("");
@@ -863,6 +890,10 @@ export default function ConnectifyWorkspace({
   useEffect(() => {
     if (!selectedChatId || !isAuthenticated) return;
     const controller = new AbortController();
+    const loadingMessages = messagesLoadingRef.current;
+    const messagesReceivedDuringLoad = realtimeMessagesDuringLoadRef.current;
+    loadingMessages.add(selectedChatId);
+    messagesReceivedDuringLoad.set(selectedChatId, new Map());
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Mark messages as loading for the selected chat.
     setMessagesStatus("loading");
     setMessagesError("");
@@ -890,14 +921,22 @@ export default function ConnectifyWorkspace({
           .map(parseMessage)
           .filter((message): message is ChatMessage => message !== null);
         if (controller.signal.aborted) return;
+        const receivedWhileLoading = [
+          ...(messagesReceivedDuringLoad.get(selectedChatId)?.values() ?? []),
+        ];
+        const mergedMessages = mergeMessagesById(messages, receivedWhileLoading);
         setMessagesByChat((current) => ({
           ...current,
-          [selectedChatId]: messages,
+          [selectedChatId]: mergedMessages,
         }));
+        loadingMessages.delete(selectedChatId);
+        messagesReceivedDuringLoad.delete(selectedChatId);
         setMessagesStatus("loaded");
         void fetchChats(undefined, true);
       } catch (error) {
         if (controller.signal.aborted) return;
+        loadingMessages.delete(selectedChatId);
+        messagesReceivedDuringLoad.delete(selectedChatId);
         setMessagesError(
           error instanceof Error
             ? error.message
@@ -906,8 +945,71 @@ export default function ConnectifyWorkspace({
         setMessagesStatus("error");
       }
     })();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      loadingMessages.delete(selectedChatId);
+      messagesReceivedDuringLoad.delete(selectedChatId);
+    };
   }, [fetchChats, isAuthenticated, messageReloadKey, selectedChatId]);
+
+  useEffect(() => {
+    if (
+      !selectedChatId ||
+      !isAuthenticated ||
+      realtimeStatus === "connected"
+    ) return;
+    const controller = new AbortController();
+    let checking = false;
+    const loadRecentMessages = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const response = await fetch(
+          `/api/chats/${encodeURIComponent(selectedChatId)}/messages?limit=20`,
+          {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          },
+        );
+        if (!response.ok) {
+          throw new Error(
+            await responseError(response, "New messages could not be checked."),
+          );
+        }
+        const body: unknown = await response.json();
+        if (!isRecord(body) || !Array.isArray(body.messages)) {
+          throw new Error("The new message response had an unexpected format.");
+        }
+        const recentMessages = body.messages
+          .map(parseMessage)
+          .filter((message): message is ChatMessage => message !== null);
+        setMessagesByChat((current) => {
+          const existing = current[selectedChatId] ?? [];
+          const merged = mergeMessagesById(existing, recentMessages);
+          return merged.length === existing.length
+            ? current
+            : { ...current, [selectedChatId]: merged };
+        });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error(
+            "Could not check for new messages while realtime is unavailable:",
+            error instanceof Error ? error.message : error,
+          );
+        }
+      } finally {
+        checking = false;
+      }
+    };
+    void loadRecentMessages();
+    const timer = window.setInterval(() => void loadRecentMessages(), 5000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [isAuthenticated, realtimeStatus, selectedChatId]);
 
   useEffect(() => {
     try {
@@ -1418,6 +1520,7 @@ export default function ConnectifyWorkspace({
     setSending(true);
     setSendError("");
     try {
+      const clientId = window.crypto.randomUUID();
       const response = await fetch(
         `/api/chats/${encodeURIComponent(selectedChat.id)}/messages`,
         {
@@ -1425,7 +1528,7 @@ export default function ConnectifyWorkspace({
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            clientId: window.crypto.randomUUID(),
+            clientId,
             body,
             attachments: pendingAttachments,
           }),
@@ -1437,14 +1540,38 @@ export default function ConnectifyWorkspace({
       const result: unknown = await response.json();
       const message = isRecord(result) ? parseMessage(result.message) : null;
       if (!message) throw new Error("The message response had an unexpected format.");
+      const realtimeFailed =
+        isRecord(result) &&
+        isRecord(result.realtime) &&
+        result.realtime.published === false;
+      if (realtimeFailed && body && pendingAttachments.length === 0) {
+        const socket = realtimeSocketRef.current;
+        if (
+          socket?.connected &&
+          joinedConversationsRef.current.has(selectedChat.id)
+        ) {
+          socket.emit(
+            "message:send",
+            { conversationId: selectedChat.id, clientId, body },
+            (acknowledgement: { ok: boolean }) => {
+              if (!acknowledgement.ok) setRealtimeStatus("unavailable");
+            },
+          );
+        } else {
+          setRealtimeStatus("unavailable");
+        }
+      }
       if (pendingAttachments.length) {
         setMessagesStatus("loading");
         setMessageReloadKey((key) => key + 1);
       } else {
-        setMessagesByChat((current) => ({
-          ...current,
-          [selectedChat.id]: [...(current[selectedChat.id] ?? []), message],
-        }));
+        setMessagesByChat((current) => {
+          const existing = current[selectedChat.id] ?? [];
+          return {
+            ...current,
+            [selectedChat.id]: mergeMessagesById([message], existing),
+          };
+        });
       }
       setDraft("");
       stopTyping();
@@ -1845,6 +1972,18 @@ export default function ConnectifyWorkspace({
               </div>
             )}
           </div>
+          {isAuthenticated && (
+            <nav className={styles.sidebarAccountNav} aria-label="Account">
+              <Link className={styles.sidebarAccountLink} href="/profile">
+                <UserRound aria-hidden="true" />
+                <span>Profile</span>
+              </Link>
+              <Link className={styles.sidebarAccountLink} href="/settings">
+                <Settings aria-hidden="true" />
+                <span>Settings</span>
+              </Link>
+            </nav>
+          )}
           <div className={styles.account}>
             <span className={styles.accountAvatar} aria-hidden="true">
               {isAuthenticated && userName ? initials(userName) : "G"}
