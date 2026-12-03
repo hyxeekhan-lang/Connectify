@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
+import { GoogleAuthProvider, signInWithPopup, signOut } from "@firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase/client";
 
 type AuthMode = "login" | "register";
@@ -44,11 +44,17 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
       const code = typeof caughtError === "object" && caughtError !== null && "code" in caughtError
         ? String(caughtError.code)
         : "";
-      setError(
+      const googleErrorMessage =
         code === "auth/popup-closed-by-user"
           ? "Google sign-in was cancelled."
-          : "Google sign-in could not be completed. Please try again."
-      );
+          : code === "auth/operation-not-allowed"
+            ? "Enable Google sign-in in Firebase Authentication."
+            : code === "auth/unauthorized-domain"
+              ? "Add this website's domain to Firebase Authentication's authorized domains."
+              : code === "auth/popup-blocked"
+                ? "Allow pop-ups for this website, then try again."
+                : "Google sign-in could not be completed. Please try again.";
+      setError(googleErrorMessage);
     } finally {
       setGoogleLoading(false);
     }

@@ -1,7 +1,7 @@
 "use client";
 
-import { getApps, initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { getApps, initializeApp } from "@firebase/app";
+import { getAuth } from "@firebase/auth";
 
 export function getFirebaseAuth() {
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
