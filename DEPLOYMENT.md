@@ -22,7 +22,11 @@
 
 ## Realtime service
 
-Deploy `realtime/server.ts` as a separate persistent Node.js service. Set `DATABASE_URL`, `AUTH_SECRET`, `APP_ORIGIN`, `REALTIME_SERVER_SECRET`, and `REALTIME_PORT`. Configure the web app's `REALTIME_SERVER_URL` to reach its internal broadcast endpoint and use the same secret. Expose only the Socket.IO port and `/health` endpoint as required; protect `/internal/broadcast` with network policy in addition to its bearer secret.
+The Socket.IO service is hosted separately from Vercel because serverless functions do not provide a persistent WebSocket process. The current service is `https://connectify-realtime.onrender.com`, configured from `render.yaml` on Render's free plan. Free instances may spin down while idle.
+
+Set `DATABASE_URL` (Neon) and `AUTH_SECRET` (the same value as Vercel) directly in the Render service's environment settings. The service also requires `APP_ORIGIN=https://connectify-ui-mu.vercel.app`, `REALTIME_SERVER_SECRET`, and `REALTIME_PORT=10000`. `REALTIME_SERVER_SECRET` must match on Render and Vercel. Vercel's `REALTIME_SERVER_URL`, `REALTIME_SERVER_SECRET`, and `NEXT_PUBLIC_REALTIME_URL` are configured for this service.
+
+The Render service will not become healthy until its `DATABASE_URL` and `AUTH_SECRET` have been added. Expose only the Socket.IO port and `/health` endpoint as required; protect `/internal/broadcast` with network policy in addition to its bearer secret.
 
 ## Environment variables
 
@@ -40,4 +44,4 @@ Deploy `realtime/server.ts` as a separate persistent Node.js service. Set `DATAB
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Web | Private file storage |
 | `SMTP_URL`, `MAIL_FROM` | Web | Password-reset email |
 
-No values in `.env.example` are production credentials. The web app is deployed on Vercel and its Neon connection has passed the health check. Firebase Google sign-in requires enabling the Google provider and authorizing the deployed domain. Phone discovery requires Twilio Verify configuration and per-account phone verification. Cloudinary, SMTP, and the separate realtime service are not configured.
+The web app is deployed on Vercel and its Neon connection has passed the health check. Firebase Google sign-in requires enabling the Google provider and authorizing the deployed domain. Phone discovery requires Twilio Verify configuration and per-account phone verification. Cloudinary and SMTP still need production credentials. The Render realtime service is provisioned, but needs its Neon `DATABASE_URL` and matching `AUTH_SECRET` before it is healthy.

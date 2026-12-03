@@ -51,3 +51,4 @@
 - Realtime environment variables remain required on Vercel and the separate realtime service host.
 - Cloudinary credentials must be supplied through Vercel secret environment variables. The previous credentials in `.env.example` must be rotated at Cloudinary.
 - SMS verification and WebRTC calls require browser/device testing with real accounts.
+- Render Socket.IO service is provisioned at `https://connectify-realtime.onrender.com` on the free plan. Vercel realtime URLs and shared service secret are configured, but Render still needs the Neon `DATABASE_URL` and the matching `AUTH_SECRET` entered directly in its dashboard before the service can start.
