@@ -87,8 +87,9 @@ if (!origin) throw new Error("APP_ORIGIN is required to start the realtime serve
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("REALTIME_PORT must be a valid TCP port.");
 }
-if (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length < 32) {
-  throw new Error("AUTH_SECRET must contain at least 32 characters.");
+const realtimeAuthSecret = process.env.REALTIME_AUTH_SECRET ?? process.env.AUTH_SECRET;
+if (!realtimeAuthSecret || realtimeAuthSecret.length < 32) {
+  throw new Error("REALTIME_AUTH_SECRET must contain at least 32 characters.");
 }
 if (!process.env.REALTIME_SERVER_SECRET || process.env.REALTIME_SERVER_SECRET.length < 32) {
   throw new Error("REALTIME_SERVER_SECRET must contain at least 32 characters.");
@@ -156,7 +157,7 @@ io.use(async (socket, next) => {
   try {
     const token = socket.handshake.auth?.token;
     if (typeof token !== "string") throw new Error("Token required.");
-    const secret = new TextEncoder().encode(process.env.AUTH_SECRET);
+    const secret = new TextEncoder().encode(realtimeAuthSecret);
     const { payload } = await jwtVerify(token, secret, {
       audience: "connectify-realtime",
       issuer: "connectify"

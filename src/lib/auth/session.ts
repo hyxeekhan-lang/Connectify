@@ -95,8 +95,10 @@ export async function getCurrentSessionIdentity(): Promise<{
 export async function createRealtimeToken(): Promise<string> {
   const current = await getCurrentSessionIdentity();
   if (!current) throw new Error("AUTHENTICATION_REQUIRED");
-  const secret = process.env.AUTH_SECRET;
-  if (!secret || secret.length < 32) throw new Error("AUTH_SECRET must contain at least 32 characters.");
+  const secret = process.env.REALTIME_AUTH_SECRET ?? process.env.AUTH_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error("REALTIME_AUTH_SECRET must contain at least 32 characters.");
+  }
   return new SignJWT({ sessionKey: current.sessionKey })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer("connectify")
