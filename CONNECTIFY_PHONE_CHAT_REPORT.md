@@ -42,7 +42,7 @@
 - API and core phone modules: ESLint passed.
 - Production health endpoint: passed.
 - Neon `0001` phone columns: verified.
-- `0002` call setting migration: pending final production application.
+- `0002` call setting migration: applied and verified in production.
 
 ## Missing or external configuration
 
