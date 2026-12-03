@@ -99,6 +99,16 @@ if (!process.env.REALTIME_SERVER_SECRET || process.env.REALTIME_SERVER_SECRET.le
 }
 
 const httpServer = createServer(async (request, response) => {
+  if (request.method === "GET" && request.url === "/") {
+    response.writeHead(200, { "Content-Type": "application/json" }).end(
+      JSON.stringify({
+        service: "Connectify Realtime",
+        status: "ok",
+        health: "/health"
+      })
+    );
+    return;
+  }
   if (request.method === "GET" && request.url === "/health") {
     response.writeHead(200, { "Content-Type": "application/json" }).end('{"status":"ok"}');
     return;
