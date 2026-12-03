@@ -1463,6 +1463,66 @@
   border-color: var(--green);
 }
 
+.phoneSearchForm {
+  display: grid;
+  gap: 9px;
+}
+
+.phoneCountrySelect,
+.phoneNumberInput {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.phoneCountrySelect:focus,
+.phoneNumberInput:focus {
+  border-color: var(--green);
+}
+
+.phoneSearchActions {
+  display: flex;
+  gap: 8px;
+}
+
+.phoneSearchActions button {
+  flex: 1;
+}
+
+.phoneSearchActions svg {
+  width: 16px;
+  height: 16px;
+}
+
+.phoneUserResult {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--soft);
+}
+
+.phoneUserResult .avatar {
+  width: 42px;
+  height: 42px;
+}
+
+.phoneUserResult .primaryButton {
+  flex: none;
+  padding: 0 12px;
+}
+
 .dialogActions {
   display: flex;
   justify-content: flex-end;
@@ -2089,5 +2149,17 @@
 
   .feedbackAlert {
     top: 8px;
+  }
+
+  .phoneUserResult {
+    flex-wrap: wrap;
+  }
+
+  .phoneUserResult .userResultText {
+    flex: 1 1 calc(100% - 62px);
+  }
+
+  .phoneUserResult .primaryButton {
+    width: 100%;
   }
 }

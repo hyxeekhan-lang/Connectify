@@ -39,6 +39,73 @@ export function getDirectConversationId(firstUserId: string, secondUserId: strin
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+export class ChatTargetNotFoundError extends Error {
+  constructor() {
+    super("User not found.");
+    this.name = "ChatTargetNotFoundError";
+  }
+}
+
+export class ChatNotAllowedError extends Error {
+  constructor() {
+    super("This conversation cannot be started.");
+    this.name = "ChatNotAllowedError";
+  }
+}
+
+export async function startDirectConversation(
+  currentUserId: string,
+  targetUserId: string
+): Promise<{ chat: ChatSummary; created: boolean }> {
+  if (targetUserId === currentUserId) throw new ChatNotAllowedError();
+
+  const db = getDatabase();
+  const [target] = await db.select({ id: users.id }).from(users)
+    .where(eq(users.id, targetUserId)).limit(1);
+  if (!target) throw new ChatTargetNotFoundError();
+
+  const [block] = await db.select({ blockerId: blockedUsers.blockerId })
+    .from(blockedUsers)
+    .where(or(
+      and(eq(blockedUsers.blockerId, currentUserId), eq(blockedUsers.blockedId, target.id)),
+      and(eq(blockedUsers.blockerId, target.id), eq(blockedUsers.blockedId, currentUserId))
+    ))
+    .limit(1);
+  if (block) throw new ChatNotAllowedError();
+
+  const conversationId = getDirectConversationId(currentUserId, target.id);
+  let created = false;
+  await db.transaction(async (tx) => {
+    const inserted = await tx
+      .insert(conversations)
+      .values({ id: conversationId, type: "direct", createdBy: currentUserId })
+      .onConflictDoNothing()
+      .returning({ id: conversations.id });
+    created = inserted.length > 0;
+    await tx
+      .insert(conversationMembers)
+      .values([
+        { conversationId, userId: currentUserId, role: "member" },
+        { conversationId, userId: target.id, role: "member" }
+      ])
+      .onConflictDoUpdate({
+        target: [conversationMembers.conversationId, conversationMembers.userId],
+        set: { leftAt: null, joinedAt: new Date() }
+      });
+    await tx
+      .insert(conversationSettings)
+      .values([
+        { conversationId, userId: currentUserId },
+        { conversationId, userId: target.id }
+      ])
+      .onConflictDoNothing();
+  });
+
+  const chat = (await listUserChats(currentUserId)).find((item) => item.id === conversationId);
+  if (!chat) throw new Error("Conversation could not be created.");
+  return { chat, created };
+}
+
 export async function getActiveMembership(userId: string, conversationId: string) {
   const [membership] = await getDatabase()
     .select({

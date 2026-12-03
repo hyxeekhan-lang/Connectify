@@ -26,6 +26,8 @@ Connectify is a WhatsApp-inspired messaging application built with Next.js, Reac
 - Direct and group conversations with persisted message history.
 - Message delivery/read receipts, reactions, forwarding, editing, deletion, and personal stars through API capabilities.
 - User discovery, contacts, privacy settings, block/report workflows, and notifications.
+- Exact phone-number discovery for verified users who opt in, with E.164 normalization and deduplicated direct conversations.
+- SMS verification uses Twilio Verify when configured; without provider credentials, phone discovery remains disabled rather than treating numbers as verified.
 - Text statuses with status view tracking.
 - Responsive chat workspace with theme preferences.
 - Signed, authenticated Cloudinary uploads and private attachment-download authorization.
@@ -146,7 +148,7 @@ Set production values through the hosting provider's secret/environment settings
 
 The Drizzle schema currently describes a PostgreSQL schema named `connectify` and includes users, profiles, settings, sessions, conversations, membership, messages, receipts, attachments, groups, contacts, blocks, reports, notifications, and statuses.
 
-**The schema is provisional. The existing Neon database was not inspected; no migration has been generated or applied.**
+The initial schema migration is applied to the production Neon database. The phone-discovery migration is additive: it adds nullable phone metadata, an empty-allowing unique E.164 index, and an opt-in privacy flag; existing phone records are not backfilled or treated as verified.
 
 Before creating or applying a migration:
 
@@ -221,8 +223,8 @@ See [DEPLOYMENT.md](./DEPLOYMENT.md) for the full environment-variable and hosti
 - `npm run typecheck` passes.
 - `npm run lint` completes with non-blocking warnings, primarily for image optimization and navigation.
 - The production build completed on Vercel, and the deployed login page and Neon health endpoint were verified.
-- `npm test` currently finds no test files; no automated test suite is present.
-- The Neon connection and initial schema migration are configured. Cloudinary, SMTP, and the separate realtime service have not been configured.
+- `npm test` includes phone-number normalization tests. Database-backed integration tests need an isolated test database.
+- The Neon connection and initial schema migration are configured. Cloudinary, SMTP, Twilio Verify, and the separate realtime service have not been configured.
 - Firebase Google sign-in requires enabling the Google provider and adding the deployed domain to Firebase Authentication's authorized domains.
 - Voice/video calling, media statuses, push notifications, and some message-management UI actions remain incomplete.
 

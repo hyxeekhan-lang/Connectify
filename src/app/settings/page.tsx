@@ -19,6 +19,7 @@ export default async function SettingsPage() {
     showPhoto: userProfiles.showPhoto,
     showAbout: userProfiles.showAbout,
     showPhone: userProfiles.showPhone,
+    discoverByPhone: userProfiles.discoverByPhone,
     readReceipts: userProfiles.readReceipts
   }).from(userProfiles).where(eq(userProfiles.userId, user.id)).limit(1);
   const initialSettings = settings
@@ -27,5 +28,11 @@ export default async function SettingsPage() {
         theme: settings.theme === "light" || settings.theme === "dark" ? settings.theme : "system"
       }
     : {};
-  return <SettingsPageForm initialSettings={initialSettings} initialPrivacy={privacy || {}} />;
+  return (
+    <SettingsPageForm
+      initialSettings={initialSettings}
+      initialPrivacy={privacy || {}}
+      phoneVerified={Boolean(user.phoneVerifiedAt)}
+    />
+  );
 }

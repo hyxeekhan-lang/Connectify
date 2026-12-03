@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db";
-import { userProfiles, userSettings } from "@/lib/db/schema";
+import { userProfiles, userSettings, users } from "@/lib/db/schema";
 import { assertSameOrigin, errorMessage, jsonError } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -18,6 +18,7 @@ const settingsSchema = z.object({
   showPhoto: z.enum(["everyone", "contacts", "nobody"]).optional(),
   showAbout: z.enum(["everyone", "contacts", "nobody"]).optional(),
   showPhone: z.enum(["everyone", "contacts", "nobody"]).optional(),
+  discoverByPhone: z.boolean().optional(),
   readReceipts: z.boolean().optional()
 }).refine((value) => Object.keys(value).length > 0, "Change at least one setting.");
 
@@ -33,6 +34,7 @@ export async function GET(): Promise<Response> {
       showPhoto: userProfiles.showPhoto,
       showAbout: userProfiles.showAbout,
       showPhone: userProfiles.showPhone,
+      discoverByPhone: userProfiles.discoverByPhone,
       readReceipts: userProfiles.readReceipts
     }).from(userProfiles).where(eq(userProfiles.userId, user.id)).limit(1);
     return Response.json({ settings, privacy });
@@ -51,8 +53,15 @@ export async function PATCH(request: Request): Promise<Response> {
     if (!payload.success) return jsonError(payload.error.issues[0]?.message || "Settings are invalid.", 400);
 
     const { allowNotifications, messageNotifications, groupNotifications, notificationSound, theme,
-      showLastSeen, showOnline, showPhoto, showAbout, showPhone, readReceipts } = payload.data;
+      showLastSeen, showOnline, showPhoto, showAbout, showPhone, discoverByPhone, readReceipts } = payload.data;
     const db = getDatabase();
+    if (discoverByPhone === true) {
+      const [account] = await db.select({ phoneVerifiedAt: users.phoneVerifiedAt })
+        .from(users).where(eq(users.id, user.id)).limit(1);
+      if (!account?.phoneVerifiedAt) {
+        return jsonError("Verify your phone number before enabling phone discovery.", 400);
+      }
+    }
     await db.transaction(async (tx) => {
       const settingsUpdate = { allowNotifications, messageNotifications, groupNotifications, notificationSound, theme };
       if (Object.values(settingsUpdate).some((value) => value !== undefined)) {
@@ -60,7 +69,7 @@ export async function PATCH(request: Request): Promise<Response> {
           .onConflictDoUpdate({ target: userSettings.userId, set: { ...settingsUpdate, updatedAt: new Date() } });
       }
 
-      const privacyUpdate = { showLastSeen, showOnline, showPhoto, showAbout, showPhone, readReceipts };
+      const privacyUpdate = { showLastSeen, showOnline, showPhoto, showAbout, showPhone, discoverByPhone, readReceipts };
       if (Object.values(privacyUpdate).some((value) => value !== undefined)) {
         await tx.update(userProfiles).set({ ...privacyUpdate, updatedAt: new Date() })
           .where(eq(userProfiles.userId, user.id));

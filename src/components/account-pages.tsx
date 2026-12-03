@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { PhoneNumberField } from "@/components/phone-number-field";
 
 type ProfileData = {
   id: string;
@@ -9,6 +10,8 @@ type ProfileData = {
   username: string;
   email: string;
   phoneNumber: string | null;
+  phoneCountryCode: string | null;
+  phoneVerifiedAt: string | Date | null;
   about: string;
   photoUrl: string | null;
 };
@@ -24,18 +27,80 @@ type SettingsData = {
   showPhoto: "everyone" | "contacts" | "nobody";
   showAbout: "everyone" | "contacts" | "nobody";
   showPhone: "everyone" | "contacts" | "nobody";
+  discoverByPhone: boolean;
   readReceipts: boolean;
 };
 
-type ApiResult = { error?: string; user?: ProfileData; settings?: Partial<SettingsData>; privacy?: Partial<SettingsData> };
+type ApiResult = {
+  error?: string;
+  user?: ProfileData;
+  settings?: Partial<SettingsData>;
+  privacy?: Partial<SettingsData>;
+};
 
-export function ProfilePageForm({ profile }: { profile: ProfileData }) {
+export function ProfilePageForm({
+  profile,
+  smsVerificationAvailable
+}: {
+  profile: ProfileData;
+  smsVerificationAvailable: boolean;
+}) {
   const [loading, setLoading] = useState(false);
   const [photoLoading, setPhotoLoading] = useState(false);
+  const [verificationLoading, setVerificationLoading] = useState(false);
+  const [verificationCode, setVerificationCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [phoneVerified, setPhoneVerified] = useState(Boolean(profile.phoneVerifiedAt));
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [photoUrl, setPhotoUrl] = useState(profile.photoUrl);
   const photoInput = useRef<HTMLInputElement>(null);
+
+  async function sendPhoneCode() {
+    setVerificationLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await fetch("/api/profile/phone/send-otp", { method: "POST" });
+      const result = (await response.json()) as ApiResult & { sent?: boolean };
+      if (!response.ok || !result.sent) {
+        setError(result.error || "A verification code could not be sent.");
+        return;
+      }
+      setCodeSent(true);
+      setSuccess("Verification code sent by SMS.");
+    } catch {
+      setError("The server could not be reached. The code was not sent.");
+    } finally {
+      setVerificationLoading(false);
+    }
+  }
+
+  async function verifyPhoneCode() {
+    setVerificationLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await fetch("/api/profile/phone/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: verificationCode })
+      });
+      const result = (await response.json()) as ApiResult & { verified?: boolean };
+      if (!response.ok || !result.verified) {
+        setError(result.error || "Phone number could not be verified.");
+        return;
+      }
+      setPhoneVerified(true);
+      setCodeSent(false);
+      setVerificationCode("");
+      setSuccess("Phone number verified. You can now enable phone discovery in Privacy settings.");
+    } catch {
+      setError("The server could not be reached. Phone number was not verified.");
+    } finally {
+      setVerificationLoading(false);
+    }
+  }
 
   async function uploadPhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -120,6 +185,7 @@ export function ProfilePageForm({ profile }: { profile: ProfileData }) {
           fullName: form.get("fullName"),
           username: form.get("username"),
           phoneNumber: form.get("phoneNumber"),
+          phoneCountryCode: form.get("phoneCountryCode"),
           about: form.get("about")
         })
       });
@@ -128,6 +194,7 @@ export function ProfilePageForm({ profile }: { profile: ProfileData }) {
         setError(result.error || "Profile could not be saved.");
         return;
       }
+      if (result.user) setPhoneVerified(Boolean(result.user.phoneVerifiedAt));
       setSuccess("Profile saved.");
     } catch {
       setError("The server could not be reached. Try again.");
@@ -159,7 +226,48 @@ export function ProfilePageForm({ profile }: { profile: ProfileData }) {
           <label><span>Full name</span><input name="fullName" defaultValue={profile.fullName} minLength={2} maxLength={100} required /></label>
           <label><span>Username</span><input name="username" defaultValue={profile.username} pattern="[A-Za-z0-9_]{3,32}" minLength={3} maxLength={32} required /></label>
           <label><span>Email</span><input value={profile.email} readOnly aria-readonly="true" /></label>
-          <label><span>Phone number</span><input name="phoneNumber" type="tel" defaultValue={profile.phoneNumber || ""} maxLength={32} /></label>
+          <label className="phone-number-label">
+            <span>Phone number</span>
+            <PhoneNumberField
+              defaultPhoneNumber={profile.phoneNumber || ""}
+              defaultCountryCode={profile.phoneCountryCode || "PK"}
+            />
+          </label>
+          <div className="phone-verification">
+            <p className={phoneVerified ? "auth-success" : "auth-phone-note"} role="status">
+              {phoneVerified
+                ? "Phone number verified."
+                : smsVerificationAvailable
+                  ? "Verify your number by SMS before enabling phone discovery."
+                  : "SMS verification is not configured; phone discovery is unavailable."}
+            </p>
+            {!phoneVerified && smsVerificationAvailable && (
+              <>
+                <button className="auth-secondary" type="button" onClick={sendPhoneCode} disabled={verificationLoading}>
+                  {verificationLoading ? "Sending code..." : codeSent ? "Resend verification code" : "Send verification code"}
+                </button>
+                {codeSent && (
+                  <div className="phone-code-entry">
+                    <label>
+                      <span>SMS verification code</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="[0-9]{4,10}"
+                        maxLength={10}
+                        value={verificationCode}
+                        onChange={(event) => setVerificationCode(event.target.value)}
+                      />
+                    </label>
+                    <button className="auth-submit" type="button" onClick={verifyPhoneCode} disabled={verificationLoading || !verificationCode}>
+                      {verificationLoading ? "Verifying..." : "Verify phone"}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
           <label><span>About</span><textarea name="about" defaultValue={profile.about} maxLength={256} rows={3} /></label>
           {error && <p className="auth-error" role="alert">{error}</p>}
           {success && <p className="auth-success" role="status">{success}</p>}
@@ -184,15 +292,18 @@ const defaultSettings: SettingsData = {
   showPhoto: "everyone",
   showAbout: "everyone",
   showPhone: "contacts",
+  discoverByPhone: false,
   readReceipts: true
 };
 
 export function SettingsPageForm({
   initialSettings,
-  initialPrivacy
+  initialPrivacy,
+  phoneVerified
 }: {
   initialSettings: Partial<SettingsData>;
   initialPrivacy: Partial<SettingsData>;
+  phoneVerified: boolean;
 }) {
   const [settings, setSettings] = useState<SettingsData>({
     ...defaultSettings,
@@ -269,6 +380,13 @@ export function SettingsPageForm({
         <VisibilitySetting title="Profile photo" value={settings.showPhoto} disabled={savingKey === "showPhoto"} onChange={(value) => updateSetting("showPhoto", value)} />
         <VisibilitySetting title="About" value={settings.showAbout} disabled={savingKey === "showAbout"} onChange={(value) => updateSetting("showAbout", value)} />
         <VisibilitySetting title="Phone number" value={settings.showPhone} disabled={savingKey === "showPhone"} onChange={(value) => updateSetting("showPhone", value)} />
+        <ToggleSetting
+          title="Phone discovery"
+          detail={phoneVerified ? "Let people find you by your verified phone number" : "Verify your phone number first"}
+          value={settings.discoverByPhone}
+          disabled={!phoneVerified || savingKey === "discoverByPhone"}
+          onChange={(value) => updateSetting("discoverByPhone", value)}
+        />
         <ToggleSetting title="Read receipts" detail="Let people know when you have read their messages" value={settings.readReceipts} disabled={savingKey === "readReceipts"} onChange={(value) => updateSetting("readReceipts", value)} />
       </section>
       <section className="account-panel account-security">

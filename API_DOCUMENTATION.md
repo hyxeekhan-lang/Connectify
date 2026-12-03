@@ -7,6 +7,7 @@ All API routes are in `src/app/api`. Authenticated routes use the HTTP-only sess
 | Method | Route | Purpose |
 |---|---|---|
 | POST | `/api/auth/register` | Create account and session |
+| POST | `/api/auth/phone/send-otp` | Send a signup phone verification code when Twilio Verify is configured |
 | POST | `/api/auth/login` | Authenticate by username/email |
 | POST | `/api/auth/logout` | Revoke current session |
 | GET | `/api/auth/me` | Return current account |
@@ -20,6 +21,7 @@ All API routes are in `src/app/api`. Authenticated routes use the HTTP-only sess
 | Method | Route | Purpose |
 |---|---|---|
 | GET, POST | `/api/chats` | List conversations; create or return a direct conversation (`POST { userId }`) |
+| POST | `/api/chats/by-phone` | Re-check phone-discovery eligibility and open or create a direct conversation |
 | GET, POST | `/api/chats/{conversationId}/messages` | Read paginated history; send text or verified attachments |
 | PATCH | `/api/chats/{conversationId}/settings` | Update per-user conversation settings |
 | PATCH, DELETE | `/api/messages/{messageId}` | Edit or delete a message |
@@ -34,6 +36,7 @@ Message history accepts optional `limit` (1–100) and `before` timestamp query 
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/api/users/search?q=...` | Search accounts visible to the caller |
+| POST | `/api/users/search-by-phone` | Rate-limited exact lookup of verified users who enabled phone discovery |
 | GET | `/api/users/{userId}/photo` | Privacy-checked profile photo |
 | POST | `/api/groups` | Create a group with a name and optional member IDs |
 | GET, PATCH | `/api/groups/{conversationId}/members` | List members; add/remove/promote/demote/leave |
@@ -47,6 +50,8 @@ Status posting currently supports text only; media status is not implemented.
 | Method | Route | Purpose |
 |---|---|---|
 | GET, PUT | `/api/profile` | Read/update profile |
+| POST | `/api/profile/phone/send-otp` | Send an SMS verification code to the signed-in user's saved number |
+| POST | `/api/profile/phone/verify-otp` | Verify an OTP and enable phone-discovery eligibility |
 | POST | `/api/profile/photo` | Verify and save a private profile photo |
 | GET, PATCH | `/api/settings` | Read/update account and privacy settings |
 | POST | `/api/uploads/signature` | Sign an authenticated Cloudinary upload |

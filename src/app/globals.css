@@ -129,6 +129,73 @@ button {
   border-color: var(--connectify-green);
 }
 
+.phone-number-label {
+  min-width: 0;
+}
+
+.phone-number-field {
+  display: grid;
+  grid-template-columns: minmax(118px, 0.9fr) minmax(0, 1.25fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.phone-country-select,
+.phone-number-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 10px;
+  border: 1px solid var(--connectify-line);
+  border-radius: 11px;
+  background: #fff;
+  color: var(--connectify-text);
+}
+
+.phone-country-select {
+  text-overflow: ellipsis;
+}
+
+.phone-country-select:focus,
+.phone-number-input:focus {
+  border-color: var(--connectify-green);
+}
+
+.auth-phone-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--connectify-soft);
+  color: var(--connectify-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.auth-secondary {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--connectify-line);
+  border-radius: 22px;
+  background: #fff;
+  color: #007f68;
+  font-weight: 650;
+}
+
+.auth-secondary:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.phone-verification {
+  display: grid;
+  gap: 12px;
+}
+
+.phone-code-entry {
+  display: grid;
+  gap: 12px;
+}
+
 .auth-options {
   display: flex;
   align-items: center;
@@ -249,6 +316,17 @@ button {
   .auth-card {
     padding: 27px 20px;
     border-radius: 18px;
+  }
+
+  .phone-number-field {
+    grid-template-columns: minmax(108px, 0.95fr) minmax(0, 1.05fr);
+    gap: 6px;
+  }
+
+  .phone-country-select,
+  .phone-number-input {
+    padding: 0 8px;
+    font-size: 13px;
   }
 }
 

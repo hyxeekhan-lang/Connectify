@@ -2,18 +2,64 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { GoogleAuthProvider, signInWithPopup, signOut } from "@firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase/client";
+import { PhoneNumberField } from "@/components/phone-number-field";
+import { isPhoneCountryCode, normalizePhoneNumber } from "@/lib/phone";
 
 type AuthMode = "login" | "register";
 
-export default function AuthForm({ mode }: { mode: AuthMode }) {
+export default function AuthForm({
+  mode,
+  smsVerificationAvailable = false
+}: {
+  mode: AuthMode;
+  smsVerificationAvailable?: boolean;
+}) {
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpStatus, setOtpStatus] = useState("");
   const [error, setError] = useState("");
   const isRegister = mode === "register";
+
+  async function sendPhoneCode() {
+    setError("");
+    setOtpStatus("");
+    const form = formRef.current;
+    if (!form) return;
+    const data = new FormData(form);
+    const phoneNumber = String(data.get("phoneNumber") ?? "");
+    const countryCode = String(data.get("phoneCountryCode") ?? "");
+    if (!isPhoneCountryCode(countryCode) || !normalizePhoneNumber(phoneNumber, countryCode)) {
+      setError("Enter a valid phone number before requesting a code.");
+      return;
+    }
+
+    setOtpLoading(true);
+    try {
+      const response = await fetch("/api/auth/phone/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phoneNumber, countryCode })
+      });
+      const result = (await response.json()) as { error?: string; sent?: boolean };
+      if (!response.ok || !result.sent) {
+        setError(result.error || "A verification code could not be sent.");
+        return;
+      }
+      setOtpSent(true);
+      setOtpStatus("Verification code sent by SMS.");
+    } catch {
+      setError("The server could not be reached. The code was not sent.");
+    } finally {
+      setOtpLoading(false);
+    }
+  }
 
   async function signInWithGoogle() {
     setError("");
@@ -73,12 +119,22 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
 
     setLoading(true);
     try {
+      if (isRegister) {
+        const phoneNumber = String(form.get("phoneNumber") ?? "");
+        const countryCode = String(form.get("phoneCountryCode") ?? "");
+        if (!isPhoneCountryCode(countryCode) || !normalizePhoneNumber(phoneNumber, countryCode)) {
+          setError("Enter a valid phone number.");
+          return;
+        }
+      }
       const body = isRegister
         ? {
             fullName: form.get("fullName"),
             username: form.get("username"),
             email: form.get("email"),
             phoneNumber: form.get("phoneNumber"),
+            phoneCountryCode: form.get("phoneCountryCode"),
+            ...(otpSent ? { phoneOtpCode: form.get("phoneOtpCode") } : {}),
             password
           }
         : {
@@ -117,7 +173,7 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
           {isRegister ? "Create a secure account to start connecting." : "Sign in to continue to your conversations."}
         </p>
 
-        <form className="auth-fields" onSubmit={submit}>
+        <form ref={formRef} className="auth-fields" onSubmit={submit}>
           {isRegister ? (
             <>
               <label>
@@ -132,10 +188,36 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
                 <span>Email</span>
                 <input name="email" type="email" autoComplete="email" maxLength={320} required />
               </label>
-              <label>
-                <span>Phone number <small>(optional)</small></span>
-                <input name="phoneNumber" type="tel" autoComplete="tel" maxLength={32} />
+              <label className="phone-number-label">
+                <span>Phone number</span>
+                <PhoneNumberField />
               </label>
+              <p className="auth-phone-note" role="status">
+                Phone discovery is available only after SMS verification.
+              </p>
+              {smsVerificationAvailable ? (
+                <>
+                  <button
+                    className="auth-secondary"
+                    type="button"
+                    onClick={sendPhoneCode}
+                    disabled={otpLoading || loading}
+                  >
+                    {otpLoading ? "Sending code..." : otpSent ? "Resend verification code" : "Send verification code"}
+                  </button>
+                  {otpSent && (
+                    <label>
+                      <span>SMS verification code</span>
+                      <input name="phoneOtpCode" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{4,10}" maxLength={10} required />
+                    </label>
+                  )}
+                  {otpStatus && <p className="auth-success" role="status">{otpStatus}</p>}
+                </>
+              ) : (
+                <p className="auth-phone-note" role="status">
+                  SMS verification is not configured. You can still create an account, but your number will not be discoverable until it is verified.
+                </p>
+              )}
             </>
           ) : (
             <label>

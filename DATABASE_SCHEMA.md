@@ -2,7 +2,7 @@
 
 ## Safety status
 
-The application defines its Drizzle schema under PostgreSQL schema `connectify`. The initial migration was reviewed and applied to Neon only after a read-only check confirmed that the target schema had no existing relations or custom types and no Drizzle migration journal. It created three enums and 21 tables, indexes, and foreign keys; it contains no drop or data-modification statements.
+The application defines its Drizzle schema under PostgreSQL schema `connectify`. The initial migration was reviewed and applied to Neon only after a read-only check confirmed that the target schema had no existing relations or custom types and no Drizzle migration journal. It created three enums and 21 tables, indexes, and foreign keys. A follow-up additive migration adds canonical E.164 numbers, country codes, verification timestamps, and opt-in phone discovery; it does not rewrite existing account data.
 
 ## Defined tables
 

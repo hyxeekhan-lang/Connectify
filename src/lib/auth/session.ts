@@ -17,6 +17,8 @@ export type AuthenticatedUser = {
   username: string;
   fullName: string;
   phoneNumber: string | null;
+  phoneCountryCode: string | null;
+  phoneVerifiedAt: Date | null;
   photoUrl: string | null;
   about: string;
 };
@@ -66,6 +68,8 @@ export async function getCurrentSessionIdentity(): Promise<{
       username: users.username,
       fullName: users.fullName,
       phoneNumber: users.phoneNumber,
+      phoneCountryCode: users.phoneCountryCode,
+      phoneVerifiedAt: users.phoneVerifiedAt,
       photoUrl: userProfiles.photoUrl,
       about: userProfiles.about,
       sessionKey: userSessions.tokenHash

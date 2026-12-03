@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { io, type Socket } from "socket.io-client";
+import { phoneCountryOptions } from "@/lib/phone";
 import {
   type FormEvent,
   type ChangeEvent,
@@ -76,6 +77,14 @@ type UserSearchResult = {
   username: string;
   photoUrl: string | null;
   about: string;
+};
+
+type PhoneSearchResult = {
+  id: string;
+  fullName: string;
+  username: string;
+  photoUrl: string | null;
+  isOnline: boolean;
 };
 
 type StatusSummary = {
@@ -218,6 +227,25 @@ function parseUser(value: unknown): UserSearchResult | null {
   };
 }
 
+function parsePhoneSearchResult(value: unknown): PhoneSearchResult | null {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    typeof value.fullName !== "string" ||
+    typeof value.username !== "string" ||
+    typeof value.isOnline !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    id: value.id,
+    fullName: value.fullName,
+    username: value.username,
+    photoUrl: typeof value.photoUrl === "string" ? value.photoUrl : null,
+    isOnline: value.isOnline,
+  };
+}
+
 function parseStatus(value: unknown): StatusSummary | null {
   if (
     !isRecord(value) ||
@@ -341,6 +369,13 @@ export default function ConnectifyWorkspace({
   const [usersStatus, setUsersStatus] = useState<RequestState>("idle");
   const [usersError, setUsersError] = useState("");
   const [userSearchReloadKey, setUserSearchReloadKey] = useState(0);
+  const [phoneCountryCode, setPhoneCountryCode] = useState("PK");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [phoneSearchResult, setPhoneSearchResult] =
+    useState<PhoneSearchResult | null>(null);
+  const [phoneSearchStatus, setPhoneSearchStatus] =
+    useState<RequestState>("idle");
+  const [phoneSearchError, setPhoneSearchError] = useState("");
   const [creatingChatFor, setCreatingChatFor] = useState<string | null>(null);
   const [createChatError, setCreateChatError] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -360,6 +395,7 @@ export default function ConnectifyWorkspace({
   );
   const [typingUserId, setTypingUserId] = useState("");
   const userSearchInputRef = useRef<HTMLInputElement>(null);
+  const phoneSearchInputRef = useRef<HTMLInputElement>(null);
   const messageInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const realtimeSocketRef = useRef<Socket | null>(null);
@@ -872,16 +908,25 @@ export default function ConnectifyWorkspace({
 
   useEffect(() => {
     if (!newChatOpen) return;
-    userSearchInputRef.current?.focus();
+    if (newChatMode === "direct") {
+      phoneSearchInputRef.current?.focus();
+    } else {
+      userSearchInputRef.current?.focus();
+    }
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") setNewChatOpen(false);
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [newChatOpen]);
+  }, [newChatMode, newChatOpen]);
 
   useEffect(() => {
-    if (!newChatOpen || !isAuthenticated || userQuery.trim().length < 2) {
+    if (
+      !newChatOpen ||
+      newChatMode === "direct" ||
+      !isAuthenticated ||
+      userQuery.trim().length < 2
+    ) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear obsolete results when search is inactive.
       setUsers([]);
       setUsersStatus("idle");
@@ -929,7 +974,7 @@ export default function ConnectifyWorkspace({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [isAuthenticated, newChatOpen, userQuery, userSearchReloadKey]);
+  }, [isAuthenticated, newChatMode, newChatOpen, userQuery, userSearchReloadKey]);
 
   useEffect(() => {
     if (selectedChat) {
@@ -1230,6 +1275,11 @@ export default function ConnectifyWorkspace({
     setUserQuery("");
     setUsers([]);
     setCreateChatError("");
+    setPhoneCountryCode("PK");
+    setPhoneNumber("");
+    setPhoneSearchResult(null);
+    setPhoneSearchStatus("idle");
+    setPhoneSearchError("");
     setNewChatOpen(true);
   }
 
@@ -1239,6 +1289,96 @@ export default function ConnectifyWorkspace({
     setUsers([]);
     setCreateChatError("");
     setNewChatOpen(true);
+  }
+
+  function clearPhoneSearch() {
+    setPhoneCountryCode("PK");
+    setPhoneNumber("");
+    setPhoneSearchResult(null);
+    setPhoneSearchStatus("idle");
+    setPhoneSearchError("");
+  }
+
+  function closeNewChat() {
+    setNewChatOpen(false);
+    setUserQuery("");
+    setUsers([]);
+    setCreateChatError("");
+    setGroupName("");
+    setSelectedGroupMemberIds([]);
+    clearPhoneSearch();
+  }
+
+  async function searchByPhone(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isAuthenticated || phoneSearchStatus === "loading" || creatingChatFor) return;
+    setPhoneSearchStatus("loading");
+    setPhoneSearchResult(null);
+    setPhoneSearchError("");
+    try {
+      const response = await fetch("/api/users/search-by-phone", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phoneNumber, countryCode: phoneCountryCode }),
+      });
+      if (!response.ok) {
+        throw new Error(await responseError(response, "The phone number could not be searched."));
+      }
+      const body: unknown = await response.json();
+      if (!isRecord(body) || !("user" in body)) {
+        throw new Error("The phone search response had an unexpected format.");
+      }
+      const result = body.user === null ? null : parsePhoneSearchResult(body.user);
+      if (body.user !== null && !result) {
+        throw new Error("The phone search response had an unexpected format.");
+      }
+      setPhoneSearchResult(result);
+      setPhoneSearchStatus("loaded");
+    } catch (error) {
+      setPhoneSearchError(
+        error instanceof Error ? error.message : "The phone number could not be searched.",
+      );
+      setPhoneSearchStatus("error");
+    }
+  }
+
+  async function startPhoneChat() {
+    if (!phoneSearchResult || creatingChatFor || uploadingFile) return;
+    setCreatingChatFor(phoneSearchResult.id);
+    setCreateChatError("");
+    try {
+      const response = await fetch("/api/chats/by-phone", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phoneNumber, countryCode: phoneCountryCode }),
+      });
+      if (!response.ok) {
+        throw new Error(await responseError(response, "The conversation could not be started."));
+      }
+      const body: unknown = await response.json();
+      const chat = isRecord(body) ? parseChatSummary(body.chat) : null;
+      if (!chat) throw new Error("The chat response had an unexpected format.");
+      setChats((current) => [chat, ...current.filter((item) => item.id !== chat.id)]);
+      setPendingAttachments([]);
+      setAttachmentError("");
+      updateSelectedChatId(chat.id);
+      setMessagesStatus("loading");
+      setMessageReloadKey((key) => key + 1);
+      setDraft("");
+      setDetailsOpen(false);
+      setMobileConversationOpen(true);
+      setSection("chats");
+      setFilter("all");
+      closeNewChat();
+    } catch (error) {
+      setCreateChatError(
+        error instanceof Error ? error.message : "The conversation could not be started.",
+      );
+    } finally {
+      setCreatingChatFor(null);
+    }
   }
 
   async function sendMessage(event?: FormEvent<HTMLFormElement>) {
@@ -2463,7 +2603,7 @@ export default function ConnectifyWorkspace({
         <div
           className={styles.modalBackdrop}
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setNewChatOpen(false);
+            if (event.target === event.currentTarget) closeNewChat();
           }}
         >
           <section
@@ -2487,7 +2627,7 @@ export default function ConnectifyWorkspace({
                 className={styles.iconButton}
                 type="button"
                 aria-label="Close"
-                onClick={() => setNewChatOpen(false)}
+                onClick={closeNewChat}
               >
                 <X aria-hidden="true" />
               </button>
@@ -2497,7 +2637,7 @@ export default function ConnectifyWorkspace({
                 ? "Choose Connectify accounts to add to your group."
                 : newChatMode === "add-member"
                   ? "Search for Connectify accounts to add to this group."
-                  : "Search for an account to start a conversation."}
+                  : "Start a chat using phone number."}
             </p>
             {newChatMode === "group" && (
               <div className={styles.searchBox}>
@@ -2514,37 +2654,153 @@ export default function ConnectifyWorkspace({
                 />
               </div>
             )}
-            <div className={styles.searchBox}>
-              <Search aria-hidden="true" />
-              <label className={styles.srOnly} htmlFor="user-search">
-                Search users
-              </label>
-              <input
-                id="user-search"
-                type="search"
-                ref={userSearchInputRef}
-                value={userQuery}
-                onChange={(event) => setUserQuery(event.target.value)}
-                placeholder="Search by name or username"
-                autoComplete="off"
-              />
-            </div>
+            {newChatMode === "direct" ? (
+              <form className={styles.phoneSearchForm} onSubmit={searchByPhone}>
+                <label className={styles.srOnly} htmlFor="phone-country">
+                  Country code
+                </label>
+                <select
+                  id="phone-country"
+                  className={styles.phoneCountrySelect}
+                  value={phoneCountryCode}
+                  disabled={!isAuthenticated || phoneSearchStatus === "loading"}
+                  onChange={(event) => {
+                    setPhoneCountryCode(event.target.value);
+                    setPhoneSearchResult(null);
+                    setPhoneSearchStatus("idle");
+                    setPhoneSearchError("");
+                  }}
+                >
+                  {phoneCountryOptions.map((option) => (
+                    <option key={option.countryCode} value={option.countryCode}>
+                      {option.flag} {option.callingCode} {option.name}
+                    </option>
+                  ))}
+                </select>
+                <label className={styles.srOnly} htmlFor="phone-search">
+                  Phone number
+                </label>
+                <input
+                  id="phone-search"
+                  ref={phoneSearchInputRef}
+                  className={styles.phoneNumberInput}
+                  type="tel"
+                  autoComplete="tel"
+                  inputMode="tel"
+                  value={phoneNumber}
+                  disabled={!isAuthenticated || phoneSearchStatus === "loading"}
+                  onChange={(event) => {
+                    setPhoneNumber(event.target.value);
+                    setPhoneSearchResult(null);
+                    setPhoneSearchStatus("idle");
+                    setPhoneSearchError("");
+                  }}
+                  placeholder="Phone number"
+                  maxLength={64}
+                />
+                <div className={styles.phoneSearchActions}>
+                  <button
+                    className={styles.primaryButton}
+                    type="submit"
+                    disabled={
+                      !isAuthenticated ||
+                      !phoneNumber.trim() ||
+                      phoneSearchStatus === "loading" ||
+                      creatingChatFor !== null
+                    }
+                  >
+                    <Search aria-hidden="true" />
+                    {phoneSearchStatus === "loading" ? "Searching…" : "Search"}
+                  </button>
+                  <button
+                    className={styles.secondaryButton}
+                    type="button"
+                    onClick={clearPhoneSearch}
+                    disabled={phoneSearchStatus === "loading" || creatingChatFor !== null}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className={styles.searchBox}>
+                <Search aria-hidden="true" />
+                <label className={styles.srOnly} htmlFor="user-search">
+                  Search users
+                </label>
+                <input
+                  id="user-search"
+                  type="search"
+                  ref={userSearchInputRef}
+                  value={userQuery}
+                  onChange={(event) => setUserQuery(event.target.value)}
+                  placeholder="Search by name or username"
+                  autoComplete="off"
+                />
+              </div>
+            )}
             {!isAuthenticated && (
               <p className={styles.dialogMessage}>
                 <a href="/login">Log in</a> to search for Connectify accounts.
               </p>
             )}
-            {isAuthenticated && userQuery.trim().length < 2 && (
+            {newChatMode === "direct" && isAuthenticated && phoneSearchStatus === "idle" && (
+              <p className={styles.dialogMessage}>
+                Enter a phone number to find an account that allows phone discovery.
+              </p>
+            )}
+            {newChatMode !== "direct" && isAuthenticated && userQuery.trim().length < 2 && (
               <p className={styles.dialogMessage}>
                 Enter at least 2 characters to search.
               </p>
             )}
-            {usersStatus === "loading" && (
+            {newChatMode === "direct" && phoneSearchStatus === "loading" && (
+              <p className={styles.dialogMessage} role="status">
+                Searching for a Connectify account…
+              </p>
+            )}
+            {newChatMode === "direct" && phoneSearchStatus === "error" && (
+              <p className={styles.dialogError} role="alert">{phoneSearchError}</p>
+            )}
+            {newChatMode === "direct" &&
+              phoneSearchStatus === "loaded" &&
+              !phoneSearchResult && (
+                <p className={styles.dialogMessage}>
+                  No Connectify account found for this number.
+                </p>
+              )}
+            {newChatMode === "direct" && phoneSearchResult && (
+              <div className={styles.phoneUserResult}>
+                <span className={styles.avatar}>
+                  {phoneSearchResult.photoUrl ? (
+                    <img src={phoneSearchResult.photoUrl} alt="" />
+                  ) : (
+                    initials(phoneSearchResult.fullName)
+                  )}
+                </span>
+                <span className={styles.userResultText}>
+                  <strong>{phoneSearchResult.fullName}</strong>
+                  <small>
+                    @{phoneSearchResult.username}
+                    {phoneSearchResult.isOnline ? " · Online" : ""}
+                  </small>
+                </span>
+                <button
+                  className={styles.primaryButton}
+                  type="button"
+                  disabled={creatingChatFor !== null || uploadingFile}
+                  onClick={() => void startPhoneChat()}
+                >
+                  {creatingChatFor === phoneSearchResult.id ? "Starting…" : "Start Chat"}
+                </button>
+              </div>
+            )}
+            {newChatMode !== "direct" && usersStatus === "loading" && (
               <p className={styles.dialogMessage} role="status">
                 Searching accounts…
               </p>
             )}
-            {usersStatus === "error" && (
+            {newChatMode !== "direct" && usersStatus === "error" && (
               <div className={styles.dialogError} role="alert">
                 <p>{usersError}</p>
                 <button
@@ -2556,7 +2812,7 @@ export default function ConnectifyWorkspace({
                 </button>
               </div>
             )}
-            {usersStatus === "loaded" && users.length === 0 && (
+            {newChatMode !== "direct" && usersStatus === "loaded" && users.length === 0 && (
               <p className={styles.dialogMessage}>No matching accounts found.</p>
             )}
             {createChatError && (
@@ -2564,7 +2820,7 @@ export default function ConnectifyWorkspace({
                 {createChatError}
               </p>
             )}
-            {usersStatus === "loaded" && users.length > 0 && (
+            {newChatMode !== "direct" && usersStatus === "loaded" && users.length > 0 && (
               <ul className={styles.userResults} aria-label="Matching accounts">
                 {users.map((user) => (
                   <li key={user.id}>
@@ -2582,10 +2838,6 @@ export default function ConnectifyWorkspace({
                           : undefined
                       }
                       onClick={() => {
-                        if (newChatMode === "direct") {
-                          void createChat(user);
-                          return;
-                        }
                         if (newChatMode === "add-member") {
                           void addGroupMember(user);
                           return;
@@ -2642,14 +2894,7 @@ export default function ConnectifyWorkspace({
               <button
                 className={styles.secondaryButton}
                 type="button"
-                onClick={() => {
-                  setNewChatOpen(false);
-                  setUserQuery("");
-                  setUsers([]);
-                  setCreateChatError("");
-                  setGroupName("");
-                  setSelectedGroupMemberIds([]);
-                }}
+                onClick={closeNewChat}
               >
                 Close
               </button>

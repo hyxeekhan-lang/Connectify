@@ -79,3 +79,87 @@ export async function isResetRateLimited(identifier: string, remoteAddress: stri
   await db.insert(authAttempts).values(keys.map((keyHash) => ({ keyHash })));
   return false;
 }
+
+async function isRateLimitedByKeys(
+  keys: string[],
+  maxAttempts: number,
+  windowMs: number
+): Promise<boolean> {
+  const db = getDatabase();
+  const now = Date.now();
+  const cutoff = new Date(now - windowMs);
+  await db.delete(authAttempts).where(lt(authAttempts.attemptedAt, new Date(now - 60 * 60 * 1000)));
+
+  for (const keyHash of keys) {
+    const [result] = await db
+      .select({ attempts: count() })
+      .from(authAttempts)
+      .where(and(eq(authAttempts.keyHash, keyHash), gt(authAttempts.attemptedAt, cutoff)));
+    if (Number(result?.attempts ?? 0) >= maxAttempts) return true;
+  }
+
+  await db.insert(authAttempts).values(keys.map((keyHash) => ({ keyHash })));
+  return false;
+}
+
+export async function isPhoneSearchRateLimited(
+  userId: string,
+  phoneNumber: string,
+  remoteAddress: string
+): Promise<boolean> {
+  return isRateLimitedByKeys(
+    [
+      digest(`phone-search-user:${userId}`),
+      digest(`phone-search-address:${remoteAddress}`),
+      digest(`phone-search-number:${phoneNumber}`)
+    ],
+    8,
+    WINDOW_MS
+  );
+}
+
+export async function isPhoneChatStartRateLimited(
+  userId: string,
+  phoneNumber: string,
+  remoteAddress: string
+): Promise<boolean> {
+  return isRateLimitedByKeys(
+    [
+      digest(`phone-chat-start-user:${userId}`),
+      digest(`phone-chat-start-address:${remoteAddress}`),
+      digest(`phone-chat-start-number:${phoneNumber}`)
+    ],
+    20,
+    WINDOW_MS
+  );
+}
+
+export async function isPhoneOtpRateLimited(
+  phoneNumber: string,
+  remoteAddress: string
+): Promise<boolean> {
+  return isRateLimitedByKeys(
+    [
+      digest(`phone-otp-number:${phoneNumber}`),
+      digest(`phone-otp-address:${remoteAddress}`)
+    ],
+    3,
+    60 * 60 * 1000
+  );
+}
+
+export async function isPhoneOtpVerificationRateLimited(
+  phoneNumber: string,
+  userId: string,
+  remoteAddress: string
+): Promise<boolean> {
+  return isRateLimitedByKeys(
+    [
+      digest(`phone-otp-verify-user:${userId}`),
+      digest(`phone-otp-verify-address:${remoteAddress}`),
+      digest(`phone-otp-verify-number:${phoneNumber}`)
+    ],
+    10,
+    WINDOW_MS
+  );
+}

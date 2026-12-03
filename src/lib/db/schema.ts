@@ -27,6 +27,9 @@ export const users = connectify.table(
     passwordHash: text("password_hash").notNull(),
     fullName: varchar("full_name", { length: 100 }).notNull(),
     phoneNumber: varchar("phone_number", { length: 32 }),
+    phoneE164: varchar("phone_e164", { length: 16 }),
+    phoneCountryCode: varchar("phone_country_code", { length: 2 }),
+    phoneVerifiedAt: timestamp("phone_verified_at", { withTimezone: true }),
     emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
@@ -34,6 +37,7 @@ export const users = connectify.table(
   (table) => [
     uniqueIndex("users_email_unique").on(table.email),
     uniqueIndex("users_username_unique").on(table.username),
+    uniqueIndex("users_phone_e164_unique").on(table.phoneE164),
     index("users_name_search_idx").on(table.fullName)
   ]
 );
@@ -53,6 +57,7 @@ export const userProfiles = connectify.table("user_profiles", {
   showPhoto: privacyVisibility("show_photo").default("everyone").notNull(),
   showAbout: privacyVisibility("show_about").default("everyone").notNull(),
   showPhone: privacyVisibility("show_phone").default("contacts").notNull(),
+  discoverByPhone: boolean("discover_by_phone").default(false).notNull(),
   readReceipts: boolean("read_receipts").default(true).notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 });
