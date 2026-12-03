@@ -394,6 +394,24 @@ export default function ConnectifyWorkspace({
       : "unavailable",
   );
   const [typingUserId, setTypingUserId] = useState("");
+  const [activeCall, setActiveCall] = useState<{
+    callId: string;
+    conversationId: string;
+    kind: "voice" | "video";
+    incoming: boolean;
+  } | null>(null);
+  const [incomingCall, setIncomingCall] = useState<{
+    callId: string;
+    conversationId: string;
+    callerId: string;
+    kind: "voice" | "video";
+    sdp?: string;
+  } | null>(null);
+  const [callError, setCallError] = useState("");
+  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const userSearchInputRef = useRef<HTMLInputElement>(null);
   const phoneSearchInputRef = useRef<HTMLInputElement>(null);
   const messageInputRef = useRef<HTMLInputElement>(null);
@@ -737,6 +755,58 @@ export default function ConnectifyWorkspace({
             setTypingUserId("");
           }
         });
+        socket.on("call:offer", (input: unknown) => {
+          if (
+            !isRecord(input) ||
+            typeof input.callId !== "string" ||
+            typeof input.conversationId !== "string" ||
+            (input.kind !== "voice" && input.kind !== "video") ||
+            typeof input.callerId !== "string"
+          ) return;
+          setCallError("");
+          setIncomingCall({
+            callId: input.callId,
+            conversationId: input.conversationId,
+            callerId: input.callerId,
+            kind: input.kind,
+            sdp: typeof input.sdp === "string" ? input.sdp : undefined
+          });
+        });
+        socket.on("call:answer", async (input: unknown) => {
+          if (
+            !isRecord(input) ||
+            typeof input.sdp !== "string" ||
+            typeof input.callId !== "string" ||
+            peerConnectionRef.current?.signalingState !== "have-local-offer"
+          ) return;
+          try {
+            await peerConnectionRef.current.setRemoteDescription({
+              type: "answer",
+              sdp: input.sdp
+            });
+          } catch (error) {
+            setCallError(error instanceof Error ? error.message : "The call could not connect.");
+          }
+        });
+        socket.on("call:ice", async (input: unknown) => {
+          if (
+            !isRecord(input) ||
+            !isRecord(input.candidate) ||
+            typeof input.candidate.candidate !== "string" ||
+            !peerConnectionRef.current
+          ) return;
+          try {
+            await peerConnectionRef.current.addIceCandidate(
+              input.candidate as unknown as RTCIceCandidateInit
+            );
+          } catch {
+            // Ignore stale ICE candidates after a call has ended.
+          }
+        });
+        socket.on("call:end", (input: unknown) => {
+          if (!isRecord(input) || typeof input.callId !== "string") return;
+          endCall(false);
+        });
       } catch {
         if (!controller.signal.aborted) setRealtimeStatus("unavailable");
       }
@@ -751,7 +821,7 @@ export default function ConnectifyWorkspace({
       }
       typingConversationRef.current = null;
     };
-  }, [activeUserId, fetchChats, isAuthenticated]);
+  }, [activeUserId, fetchChats, isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const socket = realtimeSocketRef.current;
@@ -1007,52 +1077,6 @@ export default function ConnectifyWorkspace({
   }, [groups, query]);
   const visibleSectionChats =
     section === "groups" ? visibleGroups : visibleChats;
-
-  async function createChat(user: UserSearchResult) {
-    if (creatingChatFor || uploadingFile) return;
-    setCreatingChatFor(user.id);
-    setCreateChatError("");
-    try {
-      const response = await fetch("/api/chats", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.id }),
-      });
-      if (!response.ok) {
-        throw new Error(await responseError(response, "The conversation could not be started."));
-      }
-      const body: unknown = await response.json();
-      const chat = isRecord(body) ? parseChatSummary(body.chat) : null;
-      if (!chat) throw new Error("The chat response had an unexpected format.");
-      setChats((current) => [
-        chat,
-        ...current.filter((item) => item.id !== chat.id),
-      ]);
-      setPendingAttachments([]);
-      setAttachmentError("");
-      updateSelectedChatId(chat.id);
-      setMessagesStatus("loading");
-      setMessageReloadKey((key) => key + 1);
-      setDraft("");
-      setDetailsOpen(false);
-      setMobileConversationOpen(true);
-      setSection("chats");
-      setFilter("all");
-      setNewChatOpen(false);
-      setUserQuery("");
-      setUsers([]);
-      setCreateChatError("");
-    } catch (error) {
-      setCreateChatError(
-        error instanceof Error
-          ? error.message
-          : "The conversation could not be started.",
-      );
-    } finally {
-      setCreatingChatFor(null);
-    }
-  }
 
   async function createGroup() {
     const name = groupName.trim();
@@ -1642,6 +1666,106 @@ export default function ConnectifyWorkspace({
     typingConversationRef.current = null;
   }
 
+    function createPeerConnection(callId: string, conversationId: string) {
+      const peer = new RTCPeerConnection({
+        iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+      });
+      peerConnectionRef.current = peer;
+      peer.onicecandidate = (event) => {
+        if (event.candidate) {
+          realtimeSocketRef.current?.emit("call:ice", {
+            conversationId,
+            callId,
+            kind: activeCall?.kind ?? incomingCall?.kind ?? "voice",
+            candidate: event.candidate.toJSON()
+          });
+        }
+      };
+      peer.ontrack = (event) => {
+        if (remoteVideoRef.current) {
+          remoteVideoRef.current.srcObject = event.streams[0] ?? null;
+        }
+      };
+      return peer;
+    }
+
+    async function startCall(kind: "voice" | "video") {
+      if (!selectedChat || selectedChat.isGroup || activeCall || incomingCall) return;
+      setCallError("");
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: kind === "video"
+        });
+        localStreamRef.current = stream;
+        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+        const callId = crypto.randomUUID();
+        const call = { callId, conversationId: selectedChat.id, kind, incoming: false };
+        setActiveCall(call);
+        const peer = createPeerConnection(callId, selectedChat.id);
+        stream.getTracks().forEach((track) => peer.addTrack(track, stream));
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        realtimeSocketRef.current?.emit("call:offer", {
+          conversationId: selectedChat.id,
+          callId,
+          kind,
+          sdp: offer.sdp
+        });
+      } catch (error) {
+        setCallError(error instanceof Error ? error.message : "The call could not start.");
+      }
+    }
+
+    async function acceptCall() {
+      if (!incomingCall) return;
+      setCallError("");
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: incomingCall.kind === "video"
+        });
+        localStreamRef.current = stream;
+        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+        const peer = createPeerConnection(incomingCall.callId, incomingCall.conversationId);
+        stream.getTracks().forEach((track) => peer.addTrack(track, stream));
+        if (incomingCall.sdp) {
+          await peer.setRemoteDescription({ type: "offer", sdp: incomingCall.sdp });
+          const answer = await peer.createAnswer();
+          await peer.setLocalDescription(answer);
+          realtimeSocketRef.current?.emit("call:answer", {
+            conversationId: incomingCall.conversationId,
+            callId: incomingCall.callId,
+            kind: incomingCall.kind,
+            sdp: answer.sdp
+          });
+        }
+        setActiveCall({ ...incomingCall, incoming: true });
+        setIncomingCall(null);
+      } catch (error) {
+        setCallError(error instanceof Error ? error.message : "The call could not be accepted.");
+      }
+    }
+
+    function endCall(sendSignal = true) {
+      const call = activeCall ?? incomingCall;
+      if (sendSignal && call) {
+        realtimeSocketRef.current?.emit("call:end", {
+          conversationId: call.conversationId,
+          callId: call.callId,
+          kind: call.kind
+        });
+      }
+      peerConnectionRef.current?.close();
+      peerConnectionRef.current = null;
+      localStreamRef.current?.getTracks().forEach((track) => track.stop());
+      localStreamRef.current = null;
+      if (localVideoRef.current) localVideoRef.current.srcObject = null;
+      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+      setActiveCall(null);
+      setIncomingCall(null);
+    }
+
   const navItems = [
     { key: "chats" as const, label: "Chats", icon: MessageCircle },
     { key: "updates" as const, label: "Updates", icon: Star },
@@ -2119,18 +2243,20 @@ export default function ConnectifyWorkspace({
                 <button
                   className={styles.iconButton}
                   type="button"
-                  aria-label="Voice calls unavailable"
-                  title="Voice calls are unavailable"
-                  disabled
+                  aria-label="Start voice call"
+                  title="Start voice call"
+                  disabled={selectedChat.isGroup || activeCall !== null || incomingCall !== null}
+                  onClick={() => void startCall("voice")}
                 >
                   <Phone aria-hidden="true" />
                 </button>
                 <button
                   className={styles.iconButton}
                   type="button"
-                  aria-label="Video calls unavailable"
-                  title="Video calls are unavailable"
-                  disabled
+                  aria-label="Start video call"
+                  title="Start video call"
+                  disabled={selectedChat.isGroup || activeCall !== null || incomingCall !== null}
+                  onClick={() => void startCall("video")}
                 >
                   <Video aria-hidden="true" />
                 </button>
@@ -2900,6 +3026,47 @@ export default function ConnectifyWorkspace({
               </button>
             </div>
           </section>
+        </div>
+      )}
+      {(incomingCall || activeCall) && (
+        <div className={styles.callOverlay} role="dialog" aria-modal="true" aria-label="Call">
+          <div className={styles.callCard}>
+            <div className={styles.callVideos}>
+              <video
+                ref={remoteVideoRef}
+                className={styles.remoteVideo}
+                autoPlay
+                playsInline
+              />
+              <video
+                ref={localVideoRef}
+                className={styles.localVideo}
+                autoPlay
+                muted
+                playsInline
+              />
+            </div>
+            <strong>
+              {incomingCall ? "Incoming " : ""}
+              {incomingCall?.kind ?? activeCall?.kind} call
+            </strong>
+            {selectedChat && <small>{selectedChat.name}</small>}
+            {callError && <p className={styles.dialogError} role="alert">{callError}</p>}
+            <div className={styles.callActions}>
+              {incomingCall && (
+                <button className={styles.primaryButton} type="button" onClick={() => void acceptCall()}>
+                  Accept
+                </button>
+              )}
+              <button
+                className={styles.dangerButton}
+                type="button"
+                onClick={() => endCall(true)}
+              >
+                {incomingCall ? "Decline" : "End call"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

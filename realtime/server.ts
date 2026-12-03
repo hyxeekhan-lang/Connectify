@@ -13,6 +13,7 @@ import {
   messageReceipts,
   messages,
   userProfiles,
+  userSettings,
   userSessions
 } from "../src/lib/db/schema";
 import { getActiveMembership, persistMessage } from "../src/lib/chat-service";
@@ -24,6 +25,10 @@ type ClientToServerEvents = {
   "typing:start": (input: unknown) => void;
   "typing:stop": (input: unknown) => void;
   "message:read": (input: unknown, acknowledge?: Acknowledge) => void;
+  "call:offer": (input: unknown) => void;
+  "call:answer": (input: unknown) => void;
+  "call:ice": (input: unknown) => void;
+  "call:end": (input: unknown) => void;
 };
 type ServerToClientEvents = {
   "presence:update": (data: unknown) => void;
@@ -39,6 +44,10 @@ type ServerToClientEvents = {
   "typing:start": (data: unknown) => void;
   "typing:stop": (data: unknown) => void;
   "message:read": (data: unknown) => void;
+  "call:offer": (data: unknown) => void;
+  "call:answer": (data: unknown) => void;
+  "call:ice": (data: unknown) => void;
+  "call:end": (data: unknown) => void;
 };
 type SocketData = {
   userId: string;
@@ -66,6 +75,13 @@ const messageSchema = z.object({
   body: z.string().trim().min(1).max(4000)
 });
 const conversationSchema = z.object({ conversationId: z.string().uuid() });
+const callSchema = z.object({
+  conversationId: z.string().uuid(),
+  callId: z.string().uuid(),
+  kind: z.enum(["voice", "video"]),
+  sdp: z.string().max(65536).optional(),
+  candidate: z.unknown().optional()
+});
 
 if (!origin) throw new Error("APP_ORIGIN is required to start the realtime server.");
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -354,6 +370,36 @@ io.on("connection", async (socket) => {
         conversationId: payload.data.conversationId,
         userId: client.data.userId
       }, client.data.userId);
+    });
+  }
+
+  for (const event of ["call:offer", "call:answer", "call:ice", "call:end"] as const) {
+    client.on(event, async (input: unknown) => {
+      if (!(await consumeEvent(client))) return;
+      const payload = callSchema.safeParse(input);
+      if (!payload.success || !client.data.allowedConversations.has(payload.data.conversationId)) return;
+      if (!(await getActiveMembership(client.data.userId, payload.data.conversationId))) {
+        client.data.allowedConversations.delete(payload.data.conversationId);
+        return;
+      }
+      if (event === "call:offer") {
+        const members = await activeMembers(payload.data.conversationId);
+        for (const memberId of members) {
+          if (memberId === client.data.userId) continue;
+          const [setting] = await getDatabase().select({ allowIncomingCalls: userSettings.allowIncomingCalls })
+            .from(userSettings).where(eq(userSettings.userId, memberId)).limit(1);
+          if (setting?.allowIncomingCalls === false) continue;
+          io.to(`user:${memberId}`).emit(event, {
+            ...payload.data,
+            callerId: client.data.userId
+          });
+        }
+      } else {
+        await emitToMembers(payload.data.conversationId, event, {
+          ...payload.data,
+          callerId: client.data.userId
+        }, client.data.userId);
+      }
     });
   }
 

@@ -12,6 +12,7 @@ const settingsSchema = z.object({
   messageNotifications: z.boolean().optional(),
   groupNotifications: z.boolean().optional(),
   notificationSound: z.boolean().optional(),
+  allowIncomingCalls: z.boolean().optional(),
   theme: z.enum(["light", "dark", "system"]).optional(),
   showLastSeen: z.enum(["everyone", "contacts", "nobody"]).optional(),
   showOnline: z.enum(["everyone", "contacts", "nobody"]).optional(),
@@ -52,7 +53,7 @@ export async function PATCH(request: Request): Promise<Response> {
     const payload = settingsSchema.safeParse(await request.json());
     if (!payload.success) return jsonError(payload.error.issues[0]?.message || "Settings are invalid.", 400);
 
-    const { allowNotifications, messageNotifications, groupNotifications, notificationSound, theme,
+    const { allowNotifications, messageNotifications, groupNotifications, notificationSound, allowIncomingCalls, theme,
       showLastSeen, showOnline, showPhoto, showAbout, showPhone, discoverByPhone, readReceipts } = payload.data;
     const db = getDatabase();
     if (discoverByPhone === true) {
@@ -63,7 +64,7 @@ export async function PATCH(request: Request): Promise<Response> {
       }
     }
     await db.transaction(async (tx) => {
-      const settingsUpdate = { allowNotifications, messageNotifications, groupNotifications, notificationSound, theme };
+      const settingsUpdate = { allowNotifications, messageNotifications, groupNotifications, notificationSound, allowIncomingCalls, theme };
       if (Object.values(settingsUpdate).some((value) => value !== undefined)) {
         await tx.insert(userSettings).values({ userId: user.id, ...settingsUpdate })
           .onConflictDoUpdate({ target: userSettings.userId, set: { ...settingsUpdate, updatedAt: new Date() } });

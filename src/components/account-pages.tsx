@@ -21,6 +21,7 @@ type SettingsData = {
   messageNotifications: boolean;
   groupNotifications: boolean;
   notificationSound: boolean;
+  allowIncomingCalls: boolean;
   theme: "light" | "dark" | "system";
   showLastSeen: "everyone" | "contacts" | "nobody";
   showOnline: "everyone" | "contacts" | "nobody";
@@ -286,6 +287,7 @@ const defaultSettings: SettingsData = {
   messageNotifications: true,
   groupNotifications: true,
   notificationSound: true,
+  allowIncomingCalls: true,
   theme: "system",
   showLastSeen: "contacts",
   showOnline: "everyone",
@@ -372,6 +374,10 @@ export function SettingsPageForm({
         <ToggleSetting title="Messages" detail="Notify me about direct messages" value={settings.messageNotifications} disabled={savingKey === "messageNotifications"} onChange={(value) => updateSetting("messageNotifications", value)} />
         <ToggleSetting title="Groups" detail="Notify me about group activity" value={settings.groupNotifications} disabled={savingKey === "groupNotifications"} onChange={(value) => updateSetting("groupNotifications", value)} />
         <ToggleSetting title="Notification sound" detail="Play a sound for new activity" value={settings.notificationSound} disabled={savingKey === "notificationSound"} onChange={(value) => updateSetting("notificationSound", value)} />
+      </section>
+      <section className="account-panel">
+        <h2>Calls</h2>
+        <ToggleSetting title="Incoming calls" detail="Allow voice and video call requests" value={settings.allowIncomingCalls} disabled={savingKey === "allowIncomingCalls"} onChange={(value) => updateSetting("allowIncomingCalls", value)} />
       </section>
       <section className="account-panel">
         <h2>Privacy</h2>

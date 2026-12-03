@@ -70,6 +70,7 @@ export const userSettings = connectify.table("user_settings", {
   messageNotifications: boolean("message_notifications").default(true).notNull(),
   groupNotifications: boolean("group_notifications").default(true).notNull(),
   notificationSound: boolean("notification_sound").default(true).notNull(),
+  allowIncomingCalls: boolean("allow_incoming_calls").default(true).notNull(),
   theme: varchar("theme", { length: 10 }).default("system").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 });

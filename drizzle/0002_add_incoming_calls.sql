@@ -1,0 +1,1 @@
+ALTER TABLE "connectify"."user_settings" ADD COLUMN "allow_incoming_calls" boolean DEFAULT true NOT NULL;
