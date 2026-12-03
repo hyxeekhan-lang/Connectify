@@ -42,4 +42,29 @@ describe("phone number normalization", () => {
       flag: "🇵🇰"
     });
   });
+
+  it("sorts country options consistently without runtime locale collation", () => {
+    const sorted = [...phoneCountryOptions].sort((first, second) => {
+      if (first.name < second.name) return -1;
+      if (first.name > second.name) return 1;
+      if (first.countryCode < second.countryCode) return -1;
+      if (first.countryCode > second.countryCode) return 1;
+      return 0;
+    });
+
+    expect(phoneCountryOptions).toEqual(sorted);
+  });
+
+  it("uses stable labels for countries whose names vary between ICU versions", () => {
+    expect(
+      phoneCountryOptions
+        .filter((option) => ["FK", "HK", "MO", "PS"].includes(option.countryCode))
+        .map((option) => [option.countryCode, option.name])
+    ).toEqual([
+      ["FK", "Falkland Islands"],
+      ["HK", "Hong Kong SAR China"],
+      ["MO", "Macao SAR China"],
+      ["PS", "Palestinian Territories"]
+    ]);
+  });
 });
