@@ -11,7 +11,8 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "realtime:dev": "tsx realtime/server.ts"
+    "realtime:dev": "tsx realtime/server.ts",
+    "realtime:start": "tsx realtime/server.ts"
   },
   "dependencies": {
     "@firebase/app": "0.16.7",

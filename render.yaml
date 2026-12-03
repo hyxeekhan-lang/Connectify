@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: connectify-realtime
+    runtime: node
+    plan: starter
+    buildCommand: npm ci
+    startCommand: npm run realtime:start
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
+      - key: APP_ORIGIN
+        value: https://connectify-ui-mu.vercel.app
+      - key: REALTIME_SERVER_SECRET
+        generateValue: true
+      - key: REALTIME_PORT
+        value: 10000
