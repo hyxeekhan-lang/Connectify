@@ -168,6 +168,52 @@ button {
   opacity: 0.65;
 }
 
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  color: var(--connectify-muted);
+  font-size: 12px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  height: 1px;
+  flex: 1;
+  background: var(--connectify-line);
+  content: "";
+}
+
+.auth-google {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px solid var(--connectify-line);
+  border-radius: 24px;
+  background: #fff;
+  color: var(--connectify-text);
+  font-weight: 650;
+}
+
+.auth-google:hover:not(:disabled) {
+  background: #f8faf9;
+}
+
+.auth-google:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.auth-google-mark {
+  color: #4285f4;
+  font-size: 18px;
+  font-weight: 800;
+}
+
 .auth-error,
 .auth-success {
   margin: 0;

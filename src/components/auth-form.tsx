@@ -3,14 +3,56 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
+import { getFirebaseAuth } from "@/lib/firebase/client";
 
 type AuthMode = "login" | "register";
 
 export default function AuthForm({ mode }: { mode: AuthMode }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState("");
   const isRegister = mode === "register";
+
+  async function signInWithGoogle() {
+    setError("");
+    const auth = getFirebaseAuth();
+    if (!auth) {
+      setError("Google sign-in is not configured yet.");
+      return;
+    }
+
+    setGoogleLoading(true);
+    try {
+      const result = await signInWithPopup(auth, new GoogleAuthProvider());
+      const idToken = await result.user.getIdToken();
+      await signOut(auth);
+      const response = await fetch("/api/auth/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken })
+      });
+      const responseBody = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        setError(responseBody.error || "Google sign-in failed. Please try again.");
+        return;
+      }
+      router.replace("/");
+      router.refresh();
+    } catch (caughtError) {
+      const code = typeof caughtError === "object" && caughtError !== null && "code" in caughtError
+        ? String(caughtError.code)
+        : "";
+      setError(
+        code === "auth/popup-closed-by-user"
+          ? "Google sign-in was cancelled."
+          : "Google sign-in could not be completed. Please try again."
+      );
+    } finally {
+      setGoogleLoading(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -122,10 +164,21 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
             </div>
           )}
           {error && <p className="auth-error" role="alert">{error}</p>}
-          <button className="auth-submit" type="submit" disabled={loading}>
+          <button className="auth-submit" type="submit" disabled={loading || googleLoading}>
             {loading ? "Please wait..." : isRegister ? "Create account" : "Sign in"}
           </button>
         </form>
+
+        <div className="auth-divider"><span>or</span></div>
+        <button
+          className="auth-google"
+          type="button"
+          onClick={signInWithGoogle}
+          disabled={loading || googleLoading}
+        >
+          <span className="auth-google-mark" aria-hidden="true">G</span>
+          {googleLoading ? "Connecting to Google..." : "Continue with Google"}
+        </button>
 
         <p className="auth-switch">
           {isRegister ? "Already have an account?" : "New to Connectify?"}{" "}
