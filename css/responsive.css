@@ -1,0 +1,77 @@
+/* smaller laptops */
+@media (max-width:1550px){
+:root{--side:216px;--list:340px;--info:320px}
+.row{gap:13px;height:82px;padding:0 10px}
+.row .avatar{width:54px;height:54px}
+.row-text strong{font-size:16px}.row-text span{font-size:14px}
+.row-meta{font-size:12px;height:48px}
+.msg{font-size:16px}.who strong{font-size:19px}.who small{font-size:14px}
+.chat-head{padding:0 16px}.tools{gap:4px}
+.chat-head .avatar{width:54px;height:54px}
+.xl{--x:0}.info .avatar.xl{width:150px;height:150px}
+.nav-item{gap:16px;font-size:15px}
+.round,.send{width:50px;height:50px}.field{height:50px;gap:6px;padding-left:18px}
+}
+@media (max-height:860px) and (min-width:1200px){
+.brand{padding-bottom:14px}.sidebar nav{gap:2px}.nav-item{height:48px}
+.info header{height:60px}.info .avatar.xl{width:124px;height:124px}.info h3{margin-top:8px;font-size:21px}
+.actions{padding:12px 10px 10px}.actions .round{width:44px;height:44px}.block{padding:8px 0}
+}
+/* tablet: icon rail, contact panel becomes a drawer */
+@media (max-width:1199px){
+:root{--side:80px;--list:310px}
+.app,#info:checked~.app{grid-template-columns:var(--side) var(--list) minmax(0,1fr)}
+.app.app-page{grid-template-columns:var(--side) minmax(0,1fr)}
+.sidebar .brand{justify-content:center;padding-left:0;padding-right:0}
+.sidebar .brand span,.nav-item>span,.theme summary span,.theme .chev,.me-link span:not(.avatar){display:none}
+.nav-item{justify-content:center;padding:0}
+.nav-item .badge{position:absolute;top:3px;right:2px;min-width:20px;height:20px;font-size:11px}
+.theme{margin-left:auto;margin-right:auto}.theme summary{width:46px;justify-content:center;padding:0}
+.me{flex-direction:column;padding:12px 0}
+.info,#info:checked~.app .info{display:none}
+#info:checked~.app .info{display:flex;position:fixed;z-index:5;top:0;right:0;bottom:0;width:min(370px,100%);border-radius:16px 0 0 16px;box-shadow:-12px 0 40px #17212b2e}
+.hide-s{display:none}
+}
+@media (max-width:899px){:root{--list:270px}.row .avatar{width:46px;height:46px}.row{gap:10px;padding:0 8px}.row-text strong{font-size:15px}.row-meta time{font-size:11px}.list-head{gap:0;padding-left:10px;padding-right:4px}.search{padding:0 12px;gap:8px}.composer{gap:6px}.plus{display:none}}
+/* mobile: list first, conversation opens full screen via #chat */
+@media (max-width:767px){
+.app,#info:checked~.app{display:flex;flex-direction:column;padding:0}
+.sidebar,.list,.chat,.page{border:0;border-radius:0}
+.list{order:1;flex:1}
+.sidebar{order:2;flex:none;flex-direction:row;border-top:1px solid var(--line);overflow:visible}
+.sidebar .brand,.theme,.me,.nav-archive,.nav-star{display:none}
+.sidebar nav{flex:1;flex-direction:row;justify-content:space-around;gap:0;padding:6px}
+.nav-item{flex:1;height:52px;flex-direction:column;gap:2px}
+.nav-item>span{display:block;font-size:11px}
+.nav-item .icon{width:23px;height:23px}
+.nav-item.active::before{display:none}
+.nav-item .badge{top:0;right:calc(50% - 26px);height:18px;min-width:18px}
+.list-head{padding:12px 8px 12px 14px;gap:2px}
+.rows .avatar{width:54px;height:54px}.row{gap:13px}.row-text strong{font-size:16px}
+.chat{display:none;flex:1;min-height:0}
+#chat:target~.chat{display:flex}
+#chat:target~.list,#chat:target~.sidebar{display:none}
+.back{display:inline-grid}
+.chat-head{height:68px;padding:0 6px;gap:2px}
+.chat-head .avatar{width:42px;height:42px}.chat-head .dot{width:12px;height:12px}
+.who{gap:10px}.who strong{font-size:16px}.who small{font-size:13px}
+.tools{gap:0}.tools .icon{width:22px;height:22px}
+.thread{padding:16px 14px;gap:12px}
+.msg{max-width:86%;font-size:15px;gap:10px;padding:10px 12px 5px}
+.msg.wrap{max-width:86%}.msg.photo{width:82%;padding:4px}
+.msg.voice{width:94%;gap:10px}.voice-av .avatar{width:44px;height:44px}
+.stamp{font-size:11px}.ticks{width:16px;height:16px}
+.composer{margin:0;padding:8px;gap:6px;border-radius:0;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+.field{height:46px;gap:0;padding:0 4px 0 14px}.field input{font-size:16px}.field .icon-btn{width:34px}.field .icon{width:22px;height:22px}
+.send{width:46px;height:46px}.send .icon{width:22px;height:22px}
+#info:checked~.app .info{width:100%;border-radius:0}
+.app.app-page{display:flex}
+.page{order:1;flex:1}
+.page-head{height:64px;padding:0 10px;border-radius:0}
+.page-body{padding:14px}
+.grid{grid-template-columns:1fr}
+.hero-card{flex-direction:column;text-align:center;gap:12px}
+.card{padding:26px 20px}
+}
+/* narrow chat lists: keep placeholder and voice mic tidy */
+@media (max-width:1550px) and (min-width:768px){.row-text{margin-right:0}.search{padding:0 12px;gap:8px}.list-head{gap:2px;padding-left:10px;padding-right:6px}.search{margin-right:2px}}
