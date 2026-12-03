@@ -84,6 +84,9 @@ const callSchema = z.object({
 });
 
 if (!origin) throw new Error("APP_ORIGIN is required to start the realtime server.");
+if (!process.env.DATABASE_URL) {
+  throw new Error("DATABASE_URL is required to start the realtime server.");
+}
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("REALTIME_PORT must be a valid TCP port.");
 }
