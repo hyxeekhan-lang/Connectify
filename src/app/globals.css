@@ -813,33 +813,33 @@ button {
 .connectify-exact-login .wrap {
   z-index: 1;
   flex: none;
-  margin: auto;
+  width: 100%;
+  height: 100dvh;
 }
 
 .connectify-exact-login .card {
   position: relative;
-  width: 1114px;
-  height: 739px;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
-  transform-origin: top left;
-  border: 2px solid #fff;
-  border-radius: 32px;
+  border: 0;
+  border-radius: 0;
   background: #fff;
-  box-shadow: 0 20px 60px rgb(30 70 80 / 16%);
 }
 
 .connectify-exact-login .shape {
-  position: absolute;
-  top: 0;
-  left: 0;
+  display: none;
 }
 
 .connectify-exact-login .left {
   position: absolute;
   top: 0;
   left: 0;
-  width: 555px;
-  padding: 47px 60px;
+  width: 50%;
+  height: 100%;
+  padding: clamp(32px, 4vw, 72px);
+  clip-path: ellipse(100% 125% at 0% 50%);
+  background: linear-gradient(145deg, #e4f9f0, #c8f6e3);
 }
 
 .connectify-exact-login .brand {
@@ -881,17 +881,19 @@ button {
 
 .connectify-exact-login .art {
   position: absolute;
-  top: 300px;
+  top: 39%;
   left: 0;
-  width: 555px;
-  height: 299px;
+  width: 50%;
+  height: 39%;
 }
 
 .connectify-exact-login .feat {
   position: absolute;
-  top: 598px;
-  left: 30px;
+  bottom: 4%;
+  left: 1.5%;
   display: flex;
+  width: 47%;
+  justify-content: center;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -899,7 +901,7 @@ button {
 
 .connectify-exact-login .feat li {
   display: flex;
-  width: 158px;
+  width: 33.333%;
   height: 74px;
   flex-direction: column;
   align-items: center;
@@ -923,14 +925,19 @@ button {
   position: absolute;
   top: 0;
   right: 0;
-  width: 555px;
-  padding: 0 41px 0 57px;
+  display: flex;
+  width: 50%;
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  overflow-y: auto;
+  padding: clamp(48px, 6vh, 80px) clamp(36px, 8vw, 120px);
 }
 
 .connectify-exact-login .top {
   position: absolute;
-  top: 41px;
-  right: 33px;
+  top: clamp(24px, 5vh, 42px);
+  right: clamp(36px, 8vw, 120px);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -952,10 +959,10 @@ button {
 }
 
 .connectify-exact-login h2 {
-  margin: 93px 0 0;
-  font-size: 46px;
+  margin: 0;
+  font-size: clamp(38px, 3.2vw, 52px);
   letter-spacing: -1.2px;
-  line-height: 56px;
+  line-height: 1.2;
 }
 
 .connectify-exact-login .sub {
@@ -1139,19 +1146,21 @@ button {
 @media (max-width: 760px) {
   .connectify-exact-login {
     display: block;
-    padding: 16px;
+    min-height: 100dvh;
+    overflow-y: auto;
+    padding: 0;
   }
 
   .connectify-exact-login .wrap {
     width: 100% !important;
-    height: auto !important;
+    height: auto;
+    min-height: 100dvh;
   }
 
   .connectify-exact-login .card {
     width: 100%;
-    max-width: 520px;
     height: auto;
-    margin: auto;
+    min-height: 100dvh;
   }
 
   .connectify-exact-login .shape,
@@ -1164,11 +1173,12 @@ button {
   .connectify-exact-login .right {
     position: static;
     width: 100%;
+    height: auto;
+    clip-path: none;
   }
 
   .connectify-exact-login .left {
     padding: 28px 24px;
-    background: #d7f8ea;
   }
 
   .connectify-exact-login .brand {
@@ -1196,6 +1206,8 @@ button {
   }
 
   .connectify-exact-login .right {
+    display: block;
+    overflow: visible;
     padding: 22px 20px 28px;
   }
 
@@ -1263,7 +1275,7 @@ button {
   position: relative;
   right: auto;
   bottom: auto;
-  justify-items: stretch;
+  justify-items: center;
   width: 100%;
   max-width: 100%;
 }
@@ -1285,10 +1297,24 @@ button {
 }
 
 .pwa-install-prompt--sidebar .pwa-install-action {
-  width: 100%;
-  justify-content: flex-start;
+  width: 42px;
+  height: 42px;
+  min-height: 42px;
+  justify-content: center;
+  padding: 0;
   border-radius: 12px;
   box-shadow: none;
+}
+
+.pwa-install-prompt--sidebar .pwa-install-action span {
+  display: none;
+}
+
+.pwa-install-prompt--sidebar .pwa-install-help {
+  position: absolute;
+  bottom: 0;
+  left: calc(100% + 10px);
+  width: min(280px, calc(100vw - 100px));
 }
 
 .pwa-install-action:hover {
@@ -1322,7 +1348,7 @@ button {
 }
 
 .pwa-install-prompt--sidebar .pwa-install-help {
-  width: 100%;
+  width: min(280px, calc(100vw - 100px));
 }
 
 .pwa-install-help span {
@@ -1348,29 +1374,6 @@ button {
     min-height: 38px;
     padding: 0 12px;
     font-size: 11px;
-  }
-}
-
-@media (max-width: 1180px) {
-  .pwa-install-prompt--sidebar {
-    justify-items: center;
-  }
-
-  .pwa-install-prompt--sidebar .pwa-install-action {
-    width: 42px;
-    justify-content: center;
-    padding: 0;
-  }
-
-  .pwa-install-prompt--sidebar .pwa-install-action span {
-    display: none;
-  }
-
-  .pwa-install-prompt--sidebar .pwa-install-help {
-    position: absolute;
-    bottom: 0;
-    left: calc(100% + 10px);
-    width: min(280px, calc(100vw - 100px));
   }
 }
 

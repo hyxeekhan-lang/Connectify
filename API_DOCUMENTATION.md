@@ -63,7 +63,11 @@ The `GET /api/status` response includes `kind` (`text`, `image`, or `video`) and
 | POST | `/api/reports` | Submit a report |
 | GET, PATCH | `/api/notifications` | List and mark notifications read |
 
-Voice/video call signaling is handled by the Socket.IO events documented in [SOCKET_EVENTS.md](./SOCKET_EVENTS.md); call audio/video is WebRTC peer-to-peer rather than an API upload. Start either call type from the direct-chat header or contact details. Calls require microphone permission; video calls also require camera permission.
+### Browser message alerts
+
+Users can grant browser notification permission from **Settings → Notifications**. While an authenticated Connectify tab remains open, incoming messages can show a browser alert when the tab is backgrounded, unfocused, or a different conversation is selected. Alerts respect the user's notification, direct-message, and group-message preferences. No message preview is exposed in the browser alert. Web Push for a closed tab/browser is not implemented.
+
+Voice/video call signaling is handled by the Socket.IO events documented in [SOCKET_EVENTS.md](./SOCKET_EVENTS.md); call audio/video is WebRTC peer-to-peer rather than an API upload. Start either call type from the direct-chat header or contact details. The browser requests microphone access when a call starts or is accepted, and camera access for video calls. In-call controls can mute the microphone and turn the camera off. Calls require HTTPS outside localhost and a healthy realtime service; the current client uses STUN only, so restrictive networks may also require a TURN relay.
 
 Realtime delivery is best-effort: message writes remain persisted when the Socket.IO service is unavailable. The API response includes a `realtime` result for message sends.
 

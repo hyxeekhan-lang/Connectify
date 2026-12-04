@@ -41,18 +41,19 @@ Connectify is a WhatsApp-inspired messaging app built with Next.js, React, TypeS
 - Direct and group conversations with persisted message history.
 - Message delivery/read receipts, reactions, forwarding, editing, deletion, and personal stars through API capabilities.
 - User discovery, contacts, privacy settings, block/report workflows, and notifications.
+- Permission-controlled browser alerts for incoming direct and group messages while Connectify is open in a browser tab.
 - Exact phone-number discovery for verified users who opt in, with E.164 normalization and deduplicated direct conversations.
 - SMS verification uses Twilio Verify when configured; without provider credentials, phone discovery remains disabled rather than treating numbers as verified.
 - Text, photo, and video statuses with privacy choices and 24-hour expiry.
-- Responsive chat workspace with theme preferences.
+- Full-screen responsive WhatsApp-inspired workspace with an icon rail, chat list, conversation view, and theme preferences.
 - Signed, authenticated Cloudinary uploads and private attachment/status-media access checks.
 - Record and send in-chat voice notes with inline audio playback.
-- Direct one-to-one voice/video calls using WebRTC, with Socket.IO signaling.
+- Direct one-to-one voice/video calls using WebRTC, with permission-aware setup, in-call microphone/camera controls, and Socket.IO signaling.
 - Socket.IO presence, typing, delivery/read updates, and conversation events.
 - Installable PWA support with a web app manifest and service worker.
 - A retained copy of the original static HTML/CSS prototype and assets.
 
-Push notifications and complete workspace UI for all message-management API actions are not implemented. Calls require an active realtime service and browser media permissions; the current client uses STUN without a configured TURN relay, so some networks may not connect.
+Browser message alerts require notification permission and an open Connectify tab; Web Push after the browser is closed is not implemented. Complete workspace UI for all message-management API actions is also not implemented. Calls require an active realtime service and browser media permissions; the current client uses STUN without a configured TURN relay, so some networks may not connect.
 
 ## Product previews
 
@@ -272,7 +273,7 @@ See [DEPLOYMENT.md](./DEPLOYMENT.md) for the full environment-variable and hosti
 - Cloudinary credentials are required for photo/video statuses and file uploads. SMTP and Twilio Verify are optional integrations. Calls also require a healthy persistent realtime service and user-granted microphone/camera access. Production media and calls should be tested using two signed-in accounts before relying on them.
 - Firebase Google sign-in requires enabling the Google provider and adding the deployed domain to Firebase Authentication's authorized domains.
 - The current WebRTC configuration uses STUN only; configure TURN credentials for more reliable calls across restrictive NAT/firewall networks.
-- Push notifications and some message-management UI actions remain incomplete.
+- Web Push after the browser is closed and some message-management UI actions remain incomplete.
 
 ## Further documentation
 

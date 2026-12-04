@@ -400,9 +400,10 @@ io.on("connection", async (socket) => {
         const members = await activeMembers(payload.data.conversationId);
         for (const memberId of members) {
           if (memberId === client.data.userId) continue;
+          const recipientSockets = await io.in(`user:${memberId}`).fetchSockets();
           const [setting] = await getDatabase().select({ allowIncomingCalls: userSettings.allowIncomingCalls })
             .from(userSettings).where(eq(userSettings.userId, memberId)).limit(1);
-          if (setting?.allowIncomingCalls === false) {
+          if (recipientSockets.length === 0 || setting?.allowIncomingCalls === false) {
             io.to(`user:${client.data.userId}`).emit("call:end", {
               ...payload.data,
               reason: "unavailable"

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { PhoneNumberField } from "@/components/phone-number-field";
 
 type ProfileData = {
@@ -316,8 +316,22 @@ export function SettingsPageForm({
   });
   const [error, setError] = useState("");
   const [savingKey, setSavingKey] = useState("");
+  const [browserNotificationPermission, setBrowserNotificationPermission] = useState<
+    NotificationPermission | "unsupported"
+  >("default");
+  const [browserNotificationMessage, setBrowserNotificationMessage] = useState("");
 
-  async function updateSetting<Key extends keyof SettingsData>(key: Key, value: SettingsData[Key]) {
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Read browser-only permission after hydration.
+    setBrowserNotificationPermission(
+      "Notification" in window ? Notification.permission : "unsupported"
+    );
+  }, []);
+
+  async function updateSetting<Key extends keyof SettingsData>(
+    key: Key,
+    value: SettingsData[Key]
+  ): Promise<boolean> {
     setSettings((current) => ({ ...current, [key]: value }));
     setError("");
     setSavingKey(key);
@@ -331,12 +345,45 @@ export function SettingsPageForm({
       if (!response.ok) {
         setSettings((current) => ({ ...current, [key]: settings[key] }));
         setError(result.error || "Setting could not be saved.");
+        return false;
       }
+      return true;
     } catch {
       setSettings((current) => ({ ...current, [key]: settings[key] }));
       setError("The server could not be reached. Setting was not saved.");
+      return false;
     } finally {
       setSavingKey("");
+    }
+  }
+
+  async function enableBrowserNotifications() {
+    setError("");
+    setBrowserNotificationMessage("");
+    if (!("Notification" in window)) {
+      setBrowserNotificationPermission("unsupported");
+      setBrowserNotificationMessage("This browser does not support desktop notifications.");
+      return;
+    }
+    if (Notification.permission === "denied") {
+      setBrowserNotificationPermission("denied");
+      setBrowserNotificationMessage("Notifications are blocked by your browser. Allow them in this site's browser settings.");
+      return;
+    }
+
+    try {
+      const permission = await Notification.requestPermission();
+      setBrowserNotificationPermission(permission);
+      if (permission !== "granted") {
+        setBrowserNotificationMessage("Allow notifications in the browser prompt to receive new-message alerts.");
+        return;
+      }
+      setBrowserNotificationMessage("Browser permission is enabled for incoming message alerts.");
+      if (!settings.allowNotifications) {
+        await updateSetting("allowNotifications", true);
+      }
+    } catch {
+      setBrowserNotificationMessage("The browser could not request notification permission. Check this site's browser settings.");
     }
   }
 
@@ -376,6 +423,24 @@ export function SettingsPageForm({
         <ToggleSetting title="Messages" detail="Notify me about direct messages" value={settings.messageNotifications} disabled={savingKey === "messageNotifications"} onChange={(value) => updateSetting("messageNotifications", value)} />
         <ToggleSetting title="Groups" detail="Notify me about group activity" value={settings.groupNotifications} disabled={savingKey === "groupNotifications"} onChange={(value) => updateSetting("groupNotifications", value)} />
         <ToggleSetting title="Notification sound" detail="Play a sound for new activity" value={settings.notificationSound} disabled={savingKey === "notificationSound"} onChange={(value) => updateSetting("notificationSound", value)} />
+        <p className="auth-phone-note" role="status">
+          {browserNotificationPermission === "granted"
+            ? "Browser permission is enabled. Keep Connectify open in a browser tab for message alerts."
+            : browserNotificationPermission === "denied"
+              ? "Browser notifications are blocked. Change this site's notification permission in your browser settings."
+              : browserNotificationPermission === "unsupported"
+                ? "This browser does not support desktop notifications."
+                : "Enable browser notifications to see alerts when Connectify is open in another tab."}
+        </p>
+        {browserNotificationMessage && <p className="auth-success" role="status">{browserNotificationMessage}</p>}
+        <button
+          className="auth-secondary"
+          type="button"
+          disabled={browserNotificationPermission === "granted" || browserNotificationPermission === "unsupported"}
+          onClick={() => void enableBrowserNotifications()}
+        >
+          {browserNotificationPermission === "granted" ? "Browser notifications enabled" : "Enable browser notifications"}
+        </button>
       </section>
       <section className="account-panel">
         <h2>Calls</h2>

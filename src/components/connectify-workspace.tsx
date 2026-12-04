@@ -4,6 +4,9 @@ import {
   ArrowLeft,
   CheckCheck,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleDashed,
   ImagePlus,
   Info,
   LogIn,
@@ -13,6 +16,7 @@ import {
   MessageSquarePlus,
   Moon,
   MoreHorizontal,
+  MicOff,
   Paperclip,
   Plus,
   Search,
@@ -20,18 +24,18 @@ import {
   Settings,
   Smile,
   Square,
-  Star,
   Sun,
   Users,
   Video,
+  VideoOff,
   Phone,
   X,
   UserRound,
 } from "lucide-react";
 import { io, type Socket } from "socket.io-client";
 import Link from "next/link";
-import { mergeMessagesById } from "@/lib/chat-message-utils";
 import PwaInstallPrompt from "@/components/pwa-install-prompt";
+import { mergeMessagesById } from "@/lib/chat-message-utils";
 import {
   type FormEvent,
   type ChangeEvent,
@@ -100,6 +104,15 @@ type StatusSummary = {
   viewedByMe: boolean;
 };
 
+type StatusGroup = {
+  userId: string;
+  fullName: string;
+  photoUrl: string | null;
+  items: StatusSummary[];
+  latest: StatusSummary;
+  hasUnviewed: boolean;
+};
+
 type GroupMember = {
   id: string;
   fullName: string;
@@ -120,6 +133,11 @@ type ThemePreference = "system" | "light" | "dark";
 type WorkspaceSection = "chats" | "updates" | "groups";
 type ChatFilter = "all" | "unread";
 type RequestState = "idle" | "loading" | "loaded" | "error";
+type MessageNotificationPreferences = {
+  allowNotifications: boolean;
+  messageNotifications: boolean;
+  groupNotifications: boolean;
+};
 
 type ConnectifyWorkspaceProps = {
   isAuthenticated?: boolean;
@@ -231,7 +249,7 @@ function callErrorMessage(error: unknown, kind: "voice" | "video", fallback: str
   const devices = kind === "video" ? "microphone and camera" : "microphone";
   if (error instanceof DOMException) {
     if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
-      return `Allow access to your ${devices} in browser settings, then try again.`;
+      return `Access to your ${devices} is blocked. Open this site's browser permissions, allow ${devices}, then reload Connectify.`;
     }
     if (error.name === "NotFoundError") {
       return kind === "video"
@@ -244,7 +262,7 @@ function callErrorMessage(error: unknown, kind: "voice" | "video", fallback: str
         : "Your microphone is being used by another app.";
     }
     if (error.name === "SecurityError") {
-      return "Calls require a secure HTTPS connection.";
+      return "Voice notes and calls require a secure HTTPS connection.";
     }
   }
   return error instanceof Error && error.message ? error.message : fallback;
@@ -335,7 +353,10 @@ export default function ConnectifyWorkspace({
   const [statusesError, setStatusesError] = useState("");
   const [statusDraft, setStatusDraft] = useState("");
   const [statusMedia, setStatusMedia] = useState<File | null>(null);
+  const [statusComposerOpen, setStatusComposerOpen] = useState(false);
   const [activeStatus, setActiveStatus] = useState<StatusSummary | null>(null);
+  const [statusQueue, setStatusQueue] = useState<StatusSummary[]>([]);
+  const [activeStatusIndex, setActiveStatusIndex] = useState(0);
   const [statusVisibility, setStatusVisibility] = useState<
     "everyone" | "contacts" | "nobody"
   >("contacts");
@@ -350,6 +371,7 @@ export default function ConnectifyWorkspace({
   );
   const [chatsError, setChatsError] = useState("");
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
+  const [notificationPreferencesReady, setNotificationPreferencesReady] = useState(!isAuthenticated);
   const [messagesByChat, setMessagesByChat] = useState<
     Record<string, ChatMessage[]>
   >({});
@@ -405,6 +427,11 @@ export default function ConnectifyWorkspace({
     kind: "voice" | "video";
     incoming: boolean;
   } | null>(null);
+  const [callConnectionState, setCallConnectionState] = useState<RTCPeerConnectionState>("new");
+  const [microphoneEnabled, setMicrophoneEnabled] = useState(true);
+  const [cameraEnabled, setCameraEnabled] = useState(true);
+  const [remotePlaybackBlocked, setRemotePlaybackBlocked] = useState(false);
+  const [callStarting, setCallStarting] = useState(false);
   const [incomingCall, setIncomingCall] = useState<{
     callId: string;
     conversationId: string;
@@ -415,7 +442,9 @@ export default function ConnectifyWorkspace({
   const [callError, setCallError] = useState("");
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
   const currentCallIdRef = useRef<string | null>(null);
+  const callStartingRef = useRef(false);
   const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
@@ -424,6 +453,17 @@ export default function ConnectifyWorkspace({
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const statusMediaInputRef = useRef<HTMLInputElement>(null);
   const voiceRecorderRef = useRef<MediaRecorder | null>(null);
+  useEffect(() => {
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+    }
+    if (remoteVideoRef.current && remoteStreamRef.current) {
+      remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      void remoteVideoRef.current.play()
+        .then(() => setRemotePlaybackBlocked(false))
+        .catch(() => setRemotePlaybackBlocked(true));
+    }
+  }, [activeCall, incomingCall]);
   const voiceStreamRef = useRef<MediaStream | null>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
   const voiceTimerRef = useRef<number | null>(null);
@@ -437,6 +477,8 @@ export default function ConnectifyWorkspace({
   const typingTimeoutRef = useRef<number | null>(null);
   const typingConversationRef = useRef<string | null>(null);
   const selectedChatIdRef = useRef<string | null>(selectedChatId);
+  const notificationPreferencesRef = useRef<MessageNotificationPreferences | null>(null);
+  const chatSummariesRef = useRef(new Map<string, ChatSummary>());
   const themeChangedByUserRef = useRef(false);
   const updateSelectedChatId = useCallback((id: string | null) => {
     selectedChatIdRef.current = id;
@@ -613,6 +655,56 @@ export default function ConnectifyWorkspace({
   }, [fetchChats]);
 
   useEffect(() => {
+    chatSummariesRef.current = new Map(
+      [...chats, ...groups].map((chat) => [chat.id, chat])
+    );
+  }, [chats, groups]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      notificationPreferencesRef.current = null;
+      return;
+    }
+    const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Load notification settings before opening the realtime connection.
+    setNotificationPreferencesReady(false);
+    void (async () => {
+      try {
+        const response = await fetch("/api/settings", {
+          method: "GET",
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error(await responseError(response, "Notification preferences could not be loaded."));
+        }
+        const result: unknown = await response.json();
+        if (!isRecord(result) || (
+          "settings" in result &&
+          result.settings !== null &&
+          result.settings !== undefined &&
+          !isRecord(result.settings)
+        )) {
+          throw new Error("The notification settings response had an unexpected format.");
+        }
+        const settings = isRecord(result.settings) ? result.settings : {};
+        notificationPreferencesRef.current = {
+          allowNotifications: settings.allowNotifications !== false,
+          messageNotifications: settings.messageNotifications !== false,
+          groupNotifications: settings.groupNotifications !== false,
+        };
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        notificationPreferencesRef.current = null;
+        console.error("Browser notification preferences could not be loaded:", error);
+      } finally {
+        if (!controller.signal.aborted) setNotificationPreferencesReady(true);
+      }
+    })();
+    return () => controller.abort();
+  }, [isAuthenticated]);
+
+  useEffect(() => {
     if (!isAuthenticated) return;
     const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Load status data for the chat story strip.
@@ -637,7 +729,7 @@ export default function ConnectifyWorkspace({
   }, [detailsOpen, fetchGroupMembers, selectedChat?.id, selectedChat?.isGroup]);
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || !notificationPreferencesReady) {
       realtimeSocketRef.current = null;
       return;
     }
@@ -682,6 +774,39 @@ export default function ConnectifyWorkspace({
               ? input.conversationId
               : "";
           if (!conversationId) return;
+          const preferences = notificationPreferencesRef.current;
+          const conversation = chatSummariesRef.current.get(conversationId);
+          const shouldNotify =
+            document.visibilityState !== "visible" ||
+            !document.hasFocus() ||
+            selectedChatIdRef.current !== conversationId;
+          const conversationNotificationsEnabled = conversation?.isGroup
+            ? preferences?.groupNotifications
+            : preferences?.messageNotifications;
+          if (
+            activeUserId &&
+            conversation &&
+            message.senderId !== activeUserId &&
+            preferences?.allowNotifications &&
+            conversationNotificationsEnabled &&
+            shouldNotify &&
+            typeof Notification !== "undefined" &&
+            Notification.permission === "granted"
+          ) {
+            try {
+              const notification = new Notification(conversation.name, {
+                body: "You received a new message.",
+                icon: "/icons/connectify.svg",
+                tag: `connectify-message-${message.id}`,
+              });
+              notification.onclick = () => {
+                window.focus();
+                notification.close();
+              };
+            } catch (error) {
+              console.error("Browser message notification could not be shown:", error);
+            }
+          }
           if (messagesLoadingRef.current.has(conversationId)) {
             const duringLoad =
               realtimeMessagesDuringLoadRef.current.get(conversationId) ??
@@ -810,9 +935,18 @@ export default function ConnectifyWorkspace({
             typeof input.conversationId !== "string" ||
             (input.kind !== "voice" && input.kind !== "video") ||
             typeof input.callerId !== "string" ||
-            typeof input.sdp !== "string" ||
-            currentCallIdRef.current !== null
+            typeof input.sdp !== "string"
           ) return;
+          if (currentCallIdRef.current !== null || callStartingRef.current) {
+            if (input.callId !== currentCallIdRef.current) {
+              socket?.emit("call:end", {
+                conversationId: input.conversationId,
+                callId: input.callId,
+                kind: input.kind
+              });
+            }
+            return;
+          }
           currentCallIdRef.current = input.callId;
           pendingIceCandidatesRef.current = [];
           setCallError("");
@@ -901,7 +1035,7 @@ export default function ConnectifyWorkspace({
       }
       typingConversationRef.current = null;
     };
-  }, [activeUserId, fetchChats, isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeUserId, fetchChats, isAuthenticated, notificationPreferencesReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const socket = realtimeSocketRef.current;
@@ -1470,6 +1604,7 @@ export default function ConnectifyWorkspace({
       }
       setStatusDraft("");
       setStatusMedia(null);
+      setStatusComposerOpen(false);
       await fetchStatuses();
     } catch (error) {
       setStatusesError(
@@ -1499,11 +1634,56 @@ export default function ConnectifyWorkspace({
           item.id === status.id ? { ...item, viewedByMe: true } : item,
         ),
       );
+      setStatusQueue((current) =>
+        current.map((item) =>
+          item.id === status.id ? { ...item, viewedByMe: true } : item,
+        ),
+      );
     } catch (error) {
       setStatusesError(
         error instanceof Error ? error.message : "Status view could not be recorded.",
       );
     }
+  }
+
+  function openStatusGroup(group: StatusGroup) {
+    const status =
+      group.userId === activeUserId
+        ? group.latest
+        : group.items.find((item) => !item.viewedByMe) ?? group.latest;
+    const queue = [...statuses].sort((left, right) =>
+      left.createdAt.localeCompare(right.createdAt),
+    );
+    const index = queue.findIndex((item) => item.id === status.id);
+    setStatusQueue(queue);
+    setActiveStatusIndex(Math.max(index, 0));
+    setActiveStatus(status);
+    void viewStatus(status);
+  }
+
+  function closeStatusViewer() {
+    setActiveStatus(null);
+    setStatusQueue([]);
+    setActiveStatusIndex(0);
+  }
+
+  function stepStatus(direction: -1 | 1) {
+    const nextIndex = activeStatusIndex + direction;
+    const nextStatus = statusQueue[nextIndex];
+    if (!nextStatus) {
+      closeStatusViewer();
+      return;
+    }
+    setActiveStatusIndex(nextIndex);
+    setActiveStatus(nextStatus);
+    void viewStatus(nextStatus);
+  }
+
+  function openStatusComposer() {
+    setStatusDraft("");
+    setStatusMedia(null);
+    setStatusesError("");
+    setStatusComposerOpen(true);
   }
 
   async function deleteStatus(statusId: string) {
@@ -1519,6 +1699,7 @@ export default function ConnectifyWorkspace({
         throw new Error(await responseError(response, "Status could not be deleted."));
       }
       setStatuses((current) => current.filter((status) => status.id !== statusId));
+      if (activeStatus?.id === statusId) closeStatusViewer();
     } catch (error) {
       setStatusesError(
         error instanceof Error ? error.message : "Status could not be deleted.",
@@ -1781,6 +1962,10 @@ export default function ConnectifyWorkspace({
       setAttachmentError("Voice notes are not supported by this browser.");
       return;
     }
+    if (!window.isSecureContext) {
+      setAttachmentError("Voice notes require a secure HTTPS connection.");
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
       setAttachmentError("This browser cannot access a microphone for voice notes.");
       return;
@@ -1824,6 +2009,10 @@ export default function ConnectifyWorkspace({
         if (recorder.state === "recording") recorder.stop();
       };
       recorder.onstop = () => {
+        if (voiceTimerRef.current !== null) {
+          window.clearInterval(voiceTimerRef.current);
+          voiceTimerRef.current = null;
+        }
         stream.getTracks().forEach((track) => track.stop());
         voiceStreamRef.current = null;
         voiceRecorderRef.current = null;
@@ -1873,6 +2062,13 @@ export default function ConnectifyWorkspace({
     } catch (error) {
       voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
       voiceStreamRef.current = null;
+      voiceRecorderRef.current = null;
+      voiceChunksRef.current = [];
+      discardVoiceRecordingRef.current = true;
+      if (voiceTimerRef.current !== null) {
+        window.clearInterval(voiceTimerRef.current);
+        voiceTimerRef.current = null;
+      }
       setRecordingVoiceNote(false);
       setAttachmentError(
         callErrorMessage(error, "voice", "Voice note recording could not start."),
@@ -2016,6 +2212,7 @@ export default function ConnectifyWorkspace({
       peerConnectionRef.current = peer;
       currentCallIdRef.current = callId;
       peer.onicecandidate = (event) => {
+        if (peerConnectionRef.current !== peer) return;
         if (event.candidate) {
           const socket = realtimeSocketRef.current;
           if (!socket?.connected) {
@@ -2031,41 +2228,74 @@ export default function ConnectifyWorkspace({
         }
       };
       peer.onconnectionstatechange = () => {
+        if (peerConnectionRef.current !== peer) return;
+        setCallConnectionState(peer.connectionState);
         if (peer.connectionState === "failed") {
-          setCallError("The call could not connect. Check the network and try again.");
+          setCallError(
+            "The call could not connect. Check both devices and network access; some networks require a TURN relay.",
+          );
         }
       };
       peer.ontrack = (event) => {
+        if (peerConnectionRef.current !== peer) return;
+        const remoteStream = remoteStreamRef.current ?? new MediaStream();
+        if (!remoteStream.getTracks().some((track) => track.id === event.track.id)) {
+          remoteStream.addTrack(event.track);
+        }
+        remoteStreamRef.current = remoteStream;
         if (remoteVideoRef.current) {
-          remoteVideoRef.current.srcObject = event.streams[0] ?? null;
+          remoteVideoRef.current.srcObject = remoteStream;
+          void remoteVideoRef.current.play()
+            .then(() => setRemotePlaybackBlocked(false))
+            .catch(() => setRemotePlaybackBlocked(true));
         }
       };
+      setCallConnectionState("connecting");
       return peer;
     }
 
     async function startCall(kind: "voice" | "video") {
-      if (!selectedChat || selectedChat.isGroup || activeCall || incomingCall) return;
+      if (!selectedChat || selectedChat.isGroup || activeCall || incomingCall || callStartingRef.current) return;
       const socket = realtimeSocketRef.current;
       if (!socket?.connected) {
         setCallError("Live calling is unavailable while the connection is reconnecting.");
+        return;
+      }
+      if (!window.isSecureContext) {
+        setCallError("Voice and video calls require a secure HTTPS connection.");
         return;
       }
       if (!navigator.mediaDevices?.getUserMedia) {
         setCallError("This browser cannot access a microphone or camera for calls.");
         return;
       }
+      callStartingRef.current = true;
+      setCallStarting(true);
       setCallError("");
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: kind === "video"
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          },
+          video:
+            kind === "video"
+              ? {
+                  width: { ideal: 1280 },
+                  height: { ideal: 720 },
+                  facingMode: { ideal: "user" }
+                }
+              : false
         });
         if (!socket.connected) {
           stream.getTracks().forEach((track) => track.stop());
           throw new Error("The live connection was lost. Reconnect and try again.");
         }
         localStreamRef.current = stream;
-        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+        remoteStreamRef.current = null;
+        setMicrophoneEnabled(true);
+        setCameraEnabled(kind === "video");
         const callId = crypto.randomUUID();
         const call = { callId, conversationId: selectedChat.id, kind, incoming: false };
         setActiveCall(call);
@@ -2086,15 +2316,22 @@ export default function ConnectifyWorkspace({
       } catch (error) {
         endCall(false);
         setCallError(callErrorMessage(error, kind, "The call could not start."));
+      } finally {
+        callStartingRef.current = false;
+        setCallStarting(false);
       }
     }
 
     async function acceptCall() {
-      if (!incomingCall) return;
+      if (!incomingCall || callStartingRef.current) return;
       const call = incomingCall;
       const socket = realtimeSocketRef.current;
       if (!socket?.connected) {
         setCallError("Live calling is unavailable while the connection is reconnecting.");
+        return;
+      }
+      if (!window.isSecureContext) {
+        setCallError("Voice and video calls require a secure HTTPS connection.");
         return;
       }
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -2105,18 +2342,33 @@ export default function ConnectifyWorkspace({
         setCallError("The call request is incomplete. Ask the caller to try again.");
         return;
       }
+      callStartingRef.current = true;
+      setCallStarting(true);
       setCallError("");
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: call.kind === "video"
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          },
+          video:
+            call.kind === "video"
+              ? {
+                  width: { ideal: 1280 },
+                  height: { ideal: 720 },
+                  facingMode: { ideal: "user" }
+                }
+              : false
         });
         if (!socket.connected) {
           stream.getTracks().forEach((track) => track.stop());
           throw new Error("The live connection was lost. Reconnect and try again.");
         }
         localStreamRef.current = stream;
-        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+        remoteStreamRef.current = null;
+        setMicrophoneEnabled(true);
+        setCameraEnabled(call.kind === "video");
         const peer = createPeerConnection(call.callId, call.conversationId, call.kind);
         stream.getTracks().forEach((track) => peer.addTrack(track, stream));
         await peer.setRemoteDescription({ type: "offer", sdp: call.sdp });
@@ -2139,7 +2391,24 @@ export default function ConnectifyWorkspace({
         currentCallIdRef.current = call.callId;
         setIncomingCall(call);
         setCallError(callErrorMessage(error, call.kind, "The call could not be accepted."));
+      } finally {
+        callStartingRef.current = false;
+        setCallStarting(false);
       }
+    }
+
+    function toggleCallMicrophone() {
+      const track = localStreamRef.current?.getAudioTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      setMicrophoneEnabled(track.enabled);
+    }
+
+    function toggleCallCamera() {
+      const track = localStreamRef.current?.getVideoTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      setCameraEnabled(track.enabled);
     }
 
     function endCall(sendSignal = true) {
@@ -2155,25 +2424,66 @@ export default function ConnectifyWorkspace({
       peerConnectionRef.current = null;
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
       localStreamRef.current = null;
+      remoteStreamRef.current = null;
       currentCallIdRef.current = null;
       pendingIceCandidatesRef.current = [];
       if (localVideoRef.current) localVideoRef.current.srcObject = null;
       if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
       setActiveCall(null);
       setIncomingCall(null);
+      setRemotePlaybackBlocked(false);
+      setCallConnectionState("new");
+      setMicrophoneEnabled(true);
+      setCameraEnabled(true);
       setCallError("");
     }
 
-  const ownStatus = statuses.find((status) => status.userId === activeUserId);
-  const recentStatuses = statuses
-    .filter((status) => status.userId !== activeUserId)
-    .slice(0, 8);
+  const statusesByUser = new Map<string, StatusSummary[]>();
+  for (const status of statuses) {
+    const group = statusesByUser.get(status.userId) ?? [];
+    group.push(status);
+    statusesByUser.set(status.userId, group);
+  }
+  const statusGroups: StatusGroup[] = [...statusesByUser.values()]
+    .map((items) => {
+      const orderedItems = items.slice().sort((left, right) =>
+        left.createdAt.localeCompare(right.createdAt),
+      );
+      const latest = orderedItems[orderedItems.length - 1];
+      return {
+        userId: latest.userId,
+        fullName: latest.fullName,
+        photoUrl: latest.photoUrl,
+        items: orderedItems,
+        latest,
+        hasUnviewed: orderedItems.some((item) => !item.viewedByMe),
+      };
+    })
+    .sort((left, right) =>
+      right.latest.createdAt.localeCompare(left.latest.createdAt),
+    );
+  const ownStatus = statusGroups.find((group) => group.userId === activeUserId);
+  const recentStatuses = statusGroups.filter(
+    (group) => group.userId !== activeUserId && group.hasUnviewed,
+  );
+  const viewedStatuses = statusGroups.filter(
+    (group) => group.userId !== activeUserId && !group.hasUnviewed,
+  );
   const callConversationId = activeCall?.conversationId ?? incomingCall?.conversationId;
   const callConversation = chats.find((chat) => chat.id === callConversationId);
   const callKind = activeCall?.kind ?? incomingCall?.kind;
+  const callStatusLabel = incomingCall
+    ? `Incoming ${incomingCall.kind} call`
+    : callConnectionState === "connected"
+      ? "Connected"
+      : callConnectionState === "failed"
+        ? "Connection failed"
+        : callConnectionState === "disconnected"
+          ? "Connection interrupted"
+          : "Connecting…";
   const navItems = [
     { key: "chats" as const, label: "Chats", icon: MessageCircle },
-    { key: "updates" as const, label: "Updates", icon: Star },
+    { key: "updates" as const, label: "Status", icon: CircleDashed },
     { key: "groups" as const, label: "Groups", icon: Users },
   ];
   const selectedThemeIcon =
@@ -2204,6 +2514,8 @@ export default function ConnectifyWorkspace({
               }`}
               type="button"
               key={key}
+              aria-label={label}
+              title={label}
               onClick={() => changeSection(key)}
               aria-current={section === key ? "page" : undefined}
             >
@@ -2223,6 +2535,8 @@ export default function ConnectifyWorkspace({
             <button
               className={styles.themeButton}
               type="button"
+              aria-label="Appearance"
+              title="Appearance"
               aria-haspopup="menu"
               aria-expanded={themeMenuOpen}
               onClick={() => setThemeMenuOpen((open) => !open)}
@@ -2255,19 +2569,19 @@ export default function ConnectifyWorkspace({
               </div>
             )}
           </div>
+          <PwaInstallPrompt placement="sidebar" />
           {isAuthenticated && (
             <nav className={styles.sidebarAccountNav} aria-label="Account">
-              <Link className={styles.sidebarAccountLink} href="/profile">
+              <Link className={styles.sidebarAccountLink} href="/profile" aria-label="Profile" title="Profile">
                 <UserRound aria-hidden="true" />
                 <span>Profile</span>
               </Link>
-              <Link className={styles.sidebarAccountLink} href="/settings">
+              <Link className={styles.sidebarAccountLink} href="/settings" aria-label="Settings" title="Settings">
                 <Settings aria-hidden="true" />
                 <span>Settings</span>
               </Link>
             </nav>
           )}
-          <PwaInstallPrompt placement="sidebar" />
           <div className={styles.account}>
             <span className={styles.accountAvatar} aria-hidden="true">
               {isAuthenticated && userName ? initials(userName) : "G"}
@@ -2282,14 +2596,16 @@ export default function ConnectifyWorkspace({
               <button
                 className={styles.accountAction}
                 type="button"
+                aria-label={logoutLoading ? "Logging out" : "Log out"}
+                title={logoutLoading ? "Logging out" : "Log out"}
                 onClick={() => void logout()}
                 disabled={logoutLoading}
               >
-                {logoutLoading ? "Logging out…" : "Log out"}
+                <LogOut aria-hidden="true" />
               </button>
             ) : (
-              <a className={styles.accountAction} href="/login">
-                Log in
+              <a className={styles.accountAction} href="/login" aria-label="Log in" title="Log in">
+                <LogIn aria-hidden="true" />
               </a>
             )}
           </div>
@@ -2300,12 +2616,11 @@ export default function ConnectifyWorkspace({
         <header className={styles.listHeader}>
           <div className={styles.listHeading}>
             <div>
-              <p className={styles.eyebrow}>YOUR WORKSPACE</p>
               <h1>
                 {section === "chats"
-                  ? "Chats"
+                  ? "Connectify"
                   : section === "updates"
-                    ? "Updates"
+                    ? "Status"
                     : "Groups"}
               </h1>
             </div>
@@ -2374,7 +2689,7 @@ export default function ConnectifyWorkspace({
           {section === "chats" && isAuthenticated && (
             <section className={styles.statusStrip} aria-label="Recent statuses">
               <div className={styles.statusStripHeading}>
-                <strong>Updates</strong>
+                <strong>Status</strong>
                 <button type="button" onClick={() => changeSection("updates")}>
                   See all
                 </button>
@@ -2383,7 +2698,14 @@ export default function ConnectifyWorkspace({
                 <button
                   type="button"
                   className={styles.statusStripItem}
-                  onClick={() => changeSection("updates")}
+                  onClick={() => {
+                    if (ownStatus) {
+                      openStatusGroup(ownStatus);
+                    } else {
+                      changeSection("updates");
+                      openStatusComposer();
+                    }
+                  }}
                 >
                   <span className={`${styles.statusStripAvatar} ${styles.statusStripOwn}`}>
                     {ownStatus?.photoUrl ? (
@@ -2395,28 +2717,27 @@ export default function ConnectifyWorkspace({
                   </span>
                   <span>My status</span>
                 </button>
-                {recentStatuses.map((status) => (
+                {recentStatuses.map((group) => (
                   <button
                     type="button"
                     className={styles.statusStripItem}
-                    key={status.id}
-                    onClick={() => {
-                      setActiveStatus(status);
-                      void viewStatus(status);
-                    }}
+                    key={group.userId}
+                    onClick={() => openStatusGroup(group)}
                   >
                     <span
                       className={`${styles.statusStripAvatar} ${
-                        status.viewedByMe ? styles.statusStripViewed : styles.statusStripUnread
+                        group.hasUnviewed
+                          ? styles.statusStripUnread
+                          : styles.statusStripViewed
                       }`}
                     >
-                      {status.photoUrl ? (
-                        <img src={status.photoUrl} alt="" />
+                      {group.photoUrl ? (
+                        <img src={group.photoUrl} alt="" />
                       ) : (
-                        initials(status.fullName)
+                        initials(group.fullName)
                       )}
                     </span>
-                    <span>{status.fullName}</span>
+                    <span>{group.fullName}</span>
                   </button>
                 ))}
               </div>
@@ -2549,198 +2870,166 @@ export default function ConnectifyWorkspace({
           </>
         ) : (
           <div className={styles.statusWorkspace}>
-            {isAuthenticated && (
-              <form className={styles.statusComposer} onSubmit={(event) => void submitStatus(event)}>
-                <h2>Share a status</h2>
-                <label htmlFor="status-text">What&apos;s on your mind?</label>
-                <textarea
-                  id="status-text"
-                  value={statusDraft}
-                  onChange={(event) => setStatusDraft(event.target.value)}
-                  maxLength={700}
-                  rows={4}
-                  placeholder="Add a caption (optional for photos and videos)"
-                />
-                <input
-                  ref={statusMediaInputRef}
-                  type="file"
-                  accept="image/avif,image/gif,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"
-                  hidden
-                  onChange={chooseStatusMedia}
-                />
+            {statusesError && (
+              <div className={styles.statusListError} role="alert">
+                <span>{statusesError}</span>
                 <button
-                  className={styles.secondaryButton}
+                  className={styles.textButton}
                   type="button"
-                  disabled={statusSubmitting}
-                  onClick={() => statusMediaInputRef.current?.click()}
+                  onClick={() => void fetchStatuses()}
                 >
-                  <ImagePlus aria-hidden="true" />
-                  Add photo or video
+                  Try again
                 </button>
-                {statusMedia && (
-                  <div className={styles.statusMediaSelection}>
-                    <span>
-                      {statusMedia.type.startsWith("video/") ? "Video" : "Photo"}:{" "}
-                      {statusMedia.name} · {formatFileSize(statusMedia.size)}
-                    </span>
-                    <button
-                      className={styles.textButton}
-                      type="button"
-                      disabled={statusSubmitting}
-                      onClick={() => setStatusMedia(null)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                )}
-                <div className={styles.statusComposerFooter}>
-                  <label htmlFor="status-visibility">Who can see it?</label>
-                  <select
-                    id="status-visibility"
-                    value={statusVisibility}
-                    onChange={(event) =>
-                      setStatusVisibility(
-                        event.target.value as "everyone" | "contacts" | "nobody",
-                      )
-                    }
-                  >
-                    <option value="contacts">My contacts</option>
-                    <option value="everyone">Everyone</option>
-                    <option value="nobody">Only me</option>
-                  </select>
-                </div>
-                <button
-                  className={styles.primaryButton}
-                  type="submit"
-                  disabled={(!statusDraft.trim() && !statusMedia) || statusSubmitting}
-                >
-                  {statusSubmitting ? "Sharing…" : "Share status"}
-                </button>
-              </form>
+              </div>
             )}
-            <section className={styles.statusFeed} aria-label="Recent statuses">
-              <h2>Recent updates</h2>
-              {!isAuthenticated && (
-                <p className={styles.statusEmpty}>
-                  Sign in to view and share statuses.
-                </p>
-              )}
+            <div className={styles.statusListScroll}>
               {statusesStatus === "loading" && (
                 <p className={styles.statusEmpty} role="status">Loading statuses…</p>
               )}
-              {statusesStatus === "error" && (
-                <div className={styles.dialogError} role="alert">
-                  <p>{statusesError}</p>
-                  <button
-                    className={styles.textButton}
-                    type="button"
-                    onClick={() => void fetchStatuses()}
-                  >
-                    Try again
-                  </button>
-                </div>
-              )}
-              {statusesStatus === "loaded" && statuses.length === 0 && (
-                <p className={styles.statusEmpty}>No active statuses yet.</p>
-              )}
-              {statusesError && statusesStatus !== "error" && (
-                <p className={styles.dialogError} role="alert">{statusesError}</p>
-              )}
-              <div className={styles.statusCards}>
-                {statuses.map((status) => {
-                  const isOwn = status.userId === activeUserId;
-                  return (
-                    <article
-                      className={`${styles.statusCard} ${
-                        status.viewedByMe ? "" : styles.statusUnread
-                      }`}
-                      key={status.id}
-                      onFocus={() => void viewStatus(status)}
-                    >
-                      <div className={styles.statusAuthor}>
-                        <span className={styles.avatar}>
-                          {status.photoUrl ? (
-                            <img src={status.photoUrl} alt="" />
-                          ) : (
-                            initials(status.fullName)
-                          )}
-                        </span>
-                        <span>
-                          <strong>{isOwn ? "You" : status.fullName}</strong>
-                          <small>@{status.username} · {timeLabel(status.createdAt)}</small>
-                        </span>
-                      </div>
-                      {status.mediaUrl && status.kind === "image" && (
-                        <img
-                          className={styles.statusMedia}
-                          src={status.mediaUrl}
-                          alt={`Status shared by ${status.fullName}`}
-                          loading="lazy"
-                        />
-                      )}
-                      {status.mediaUrl && status.kind === "video" && (
-                        <video
-                          className={styles.statusMedia}
-                          src={status.mediaUrl}
-                          controls
-                          playsInline
-                          preload="metadata"
-                        />
-                      )}
-                      {status.text && <p className={styles.statusText}>{status.text}</p>}
-                      <div className={styles.statusCardFooter}>
-                        <span>
-                          {isOwn
-                            ? `Visible to ${
-                                status.visibility === "everyone"
-                                  ? "everyone"
-                                  : status.visibility === "contacts"
-                                    ? "your contacts"
-                                    : "only you"
-                              }`
-                            : status.viewedByMe
-                              ? "Viewed"
-                              : "New update"}
-                        </span>
-                        <button
-                              className={styles.textButton}
-                              type="button"
-                              onClick={() => {
-                                setActiveStatus(status);
-                                void viewStatus(status);
-                              }}
+              {isAuthenticated ? (
+                <>
+                  <section className={styles.statusSection} aria-labelledby="my-status-heading">
+                    <h2 className={styles.statusSectionHeading} id="my-status-heading">
+                      My status
+                    </h2>
+                    <div className={styles.statusMyRow}>
+                      <button
+                        className={styles.statusEntry}
+                        type="button"
+                        onClick={() =>
+                          ownStatus ? openStatusGroup(ownStatus) : openStatusComposer()
+                        }
+                      >
+                        <span
+                          className={`${styles.statusAvatarRing} ${
+                            ownStatus ? styles.statusRingViewed : ""
+                          }`}
                         >
-                              View
+                          <span className={styles.statusAvatar}>
+                            {ownStatus?.photoUrl ? (
+                              <img src={ownStatus.photoUrl} alt="" />
+                            ) : (
+                              initials(userName || "You")
+                            )}
+                          </span>
+                        </span>
+                        <span className={styles.statusEntryCopy}>
+                          <strong>My status</strong>
+                          <small>
+                            {ownStatus
+                              ? `Updated ${timeLabel(ownStatus.latest.createdAt)}`
+                              : "Tap to add a status update"}
+                          </small>
+                        </span>
+                      </button>
+                      <button
+                        className={styles.statusAddButton}
+                        type="button"
+                        aria-label="Add a status update"
+                        onClick={openStatusComposer}
+                      >
+                        <Plus aria-hidden="true" />
+                      </button>
+                    </div>
+                  </section>
+                  <section className={styles.statusSection} aria-labelledby="recent-status-heading">
+                    <h2 className={styles.statusSectionHeading} id="recent-status-heading">
+                      Recent updates
+                    </h2>
+                    {statusesStatus === "loaded" && recentStatuses.length === 0 && (
+                      <p className={styles.statusEmpty}>No new updates.</p>
+                    )}
+                    <div className={styles.statusGroupList}>
+                      {recentStatuses.map((group) => (
+                        <button
+                          className={styles.statusEntry}
+                          type="button"
+                          key={group.userId}
+                          aria-label={`View ${group.fullName}'s status updates`}
+                          onClick={() => openStatusGroup(group)}
+                        >
+                          <span
+                            className={`${styles.statusAvatarRing} ${styles.statusRingUnread}`}
+                          >
+                            <span className={styles.statusAvatar}>
+                              {group.photoUrl ? (
+                                <img src={group.photoUrl} alt="" />
+                              ) : (
+                                initials(group.fullName)
+                              )}
+                            </span>
+                          </span>
+                          <span className={styles.statusEntryCopy}>
+                            <strong>{group.fullName}</strong>
+                            <small>
+                              {group.items.length > 1
+                                ? `${group.items.length} updates · `
+                                : ""}
+                              {timeLabel(group.latest.createdAt)}
+                            </small>
+                          </span>
                         </button>
-                        {isOwn ? (
+                      ))}
+                    </div>
+                  </section>
+                  {viewedStatuses.length > 0 && (
+                    <section
+                      className={styles.statusSection}
+                      aria-labelledby="viewed-status-heading"
+                    >
+                      <h2 className={styles.statusSectionHeading} id="viewed-status-heading">
+                        Viewed updates
+                      </h2>
+                      <div className={styles.statusGroupList}>
+                        {viewedStatuses.map((group) => (
                           <button
-                            className={styles.textButton}
+                            className={styles.statusEntry}
                             type="button"
-                            onClick={() => void deleteStatus(status.id)}
+                            key={group.userId}
+                            aria-label={`View ${group.fullName}'s status updates`}
+                            onClick={() => openStatusGroup(group)}
                           >
-                            Delete
+                            <span
+                              className={`${styles.statusAvatarRing} ${styles.statusRingViewed}`}
+                            >
+                              <span className={styles.statusAvatar}>
+                                {group.photoUrl ? (
+                                  <img src={group.photoUrl} alt="" />
+                                ) : (
+                                  initials(group.fullName)
+                                )}
+                              </span>
+                            </span>
+                            <span className={styles.statusEntryCopy}>
+                              <strong>{group.fullName}</strong>
+                              <small>
+                                {group.items.length > 1
+                                  ? `${group.items.length} updates · `
+                                  : ""}
+                                {timeLabel(group.latest.createdAt)}
+                              </small>
+                            </span>
                           </button>
-                        ) : !status.viewedByMe ? (
-                          <button
-                            className={styles.textButton}
-                            type="button"
-                            onClick={() => void viewStatus(status)}
-                          >
-                            Mark viewed
-                          </button>
-                        ) : null}
+                        ))}
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
+                    </section>
+                  )}
+                  {statusesStatus === "loaded" && statuses.length === 0 && (
+                    <p className={styles.statusExpiryNote}>
+                      Status updates disappear after 24 hours.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className={styles.statusEmpty}>Sign in to view and share statuses.</p>
+              )}
+            </div>
           </div>
         )}
       </section>
 
       <main className={styles.conversation} aria-label="Conversation">
-        {selectedChat ? (
+        {selectedChat && section !== "updates" ? (
           <>
             <header className={styles.conversationHeader}>
               <button
@@ -2789,7 +3078,8 @@ export default function ConnectifyWorkspace({
                   disabled={
                     selectedChat.isGroup ||
                     activeCall !== null ||
-                    incomingCall !== null
+                    incomingCall !== null ||
+                    callStarting
                   }
                   onClick={() => void startCall("voice")}
                 >
@@ -2809,7 +3099,8 @@ export default function ConnectifyWorkspace({
                   disabled={
                     selectedChat.isGroup ||
                     activeCall !== null ||
-                    incomingCall !== null
+                    incomingCall !== null ||
+                    callStarting
                   }
                   onClick={() => void startCall("video")}
                 >
@@ -2965,6 +3256,13 @@ export default function ConnectifyWorkspace({
               )}
               {(pendingAttachments.length > 0 || attachmentError || uploadingFile) && (
                 <div className={styles.attachmentQueue} aria-live="polite">
+                  {pendingAttachments.some((attachment) =>
+                    attachment.mimeType.startsWith("audio/"),
+                  ) && !recordingVoiceNote && (
+                    <span className={styles.voiceNoteReady} role="status">
+                      Voice note ready. Press Send to send it.
+                    </span>
+                  )}
                   {pendingAttachments.map((attachment, index) => (
                     <div className={styles.attachmentChip} key={`${attachment.publicId}-${index}`}>
                       <span>{attachment.fileName} · {formatFileSize(attachment.sizeBytes)}</span>
@@ -3054,7 +3352,20 @@ export default function ConnectifyWorkspace({
               <button
                 className={styles.sendButton}
                 type="submit"
-                aria-label="Send message"
+                aria-label={
+                  pendingAttachments.some((attachment) =>
+                    attachment.mimeType.startsWith("audio/"),
+                  )
+                    ? "Send voice note"
+                    : "Send message"
+                }
+                title={
+                  pendingAttachments.some((attachment) =>
+                    attachment.mimeType.startsWith("audio/"),
+                  )
+                    ? "Send voice note"
+                    : "Send message"
+                }
                 disabled={
                   messagesStatus !== "loaded" ||
                   sending ||
@@ -3068,6 +3379,51 @@ export default function ConnectifyWorkspace({
               </div>
             </form>
           </>
+        ) : section === "updates" ? (
+          <section className={styles.statusStage} aria-label="Status">
+            <div className={styles.statusStageContent}>
+              <span className={styles.statusStageIcon}>
+                <CircleDashed aria-hidden="true" />
+              </span>
+              <p className={styles.eyebrow}>YOUR DAY, YOUR WAY</p>
+              <h2>Share a status</h2>
+              <p className={styles.statusStageCopy}>
+                Share a photo, video, or thought with your contacts. Status updates
+                disappear after 24 hours.
+              </p>
+              <div className={styles.statusStageActions}>
+                {isAuthenticated ? (
+                  <>
+                    <button
+                      className={styles.primaryButton}
+                      type="button"
+                      onClick={openStatusComposer}
+                    >
+                      <Plus aria-hidden="true" />
+                      Add status
+                    </button>
+                    <button
+                      className={styles.secondaryButton}
+                      type="button"
+                      onClick={openStatusComposer}
+                    >
+                      <ImagePlus aria-hidden="true" />
+                      Photo or video
+                    </button>
+                  </>
+                ) : (
+                  <a className={styles.primaryButton} href="/login">
+                    Log in to share a status
+                  </a>
+                )}
+              </div>
+              {isAuthenticated && (
+                <small className={styles.statusStageFootnote}>
+                  Visibility follows the audience you choose when sharing.
+                </small>
+              )}
+            </div>
+          </section>
         ) : (
           <div className={styles.welcome}>
             <div className={styles.welcomeArtwork}>
@@ -3134,7 +3490,7 @@ export default function ConnectifyWorkspace({
               <button
                 type="button"
                 aria-label="Start voice call"
-                disabled={activeCall !== null || incomingCall !== null}
+                disabled={activeCall !== null || incomingCall !== null || callStarting}
                 title={
                   realtimeStatus !== "connected"
                     ? "Try again when the live connection is ready"
@@ -3150,7 +3506,7 @@ export default function ConnectifyWorkspace({
               <button
                 type="button"
                 aria-label="Start video call"
-                disabled={activeCall !== null || incomingCall !== null}
+                disabled={activeCall !== null || incomingCall !== null || callStarting}
                 title={
                   realtimeStatus !== "connected"
                     ? "Try again when the live connection is ready"
@@ -3552,12 +3908,123 @@ export default function ConnectifyWorkspace({
           </section>
         </div>
       )}
+      {statusComposerOpen && (
+        <div
+          className={styles.statusComposerBackdrop}
+          role="presentation"
+          onMouseDown={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !statusSubmitting
+            ) {
+              setStatusComposerOpen(false);
+            }
+          }}
+        >
+          <section
+            className={styles.statusComposerDialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="status-composer-title"
+          >
+            <header className={styles.statusComposerHeader}>
+              <div>
+                <p className={styles.eyebrow}>STATUS UPDATE</p>
+                <h2 id="status-composer-title">Share a status</h2>
+              </div>
+              <button
+                type="button"
+                className={styles.iconButton}
+                aria-label="Close status composer"
+                disabled={statusSubmitting}
+                onClick={() => setStatusComposerOpen(false)}
+              >
+                <X aria-hidden="true" />
+              </button>
+            </header>
+            <form
+              className={styles.statusComposer}
+              onSubmit={(event) => void submitStatus(event)}
+            >
+              <label htmlFor="status-text">What&apos;s on your mind?</label>
+              <textarea
+                id="status-text"
+                value={statusDraft}
+                onChange={(event) => setStatusDraft(event.target.value)}
+                maxLength={700}
+                rows={4}
+                placeholder="Write a status or add a caption"
+              />
+              <input
+                ref={statusMediaInputRef}
+                type="file"
+                accept="image/avif,image/gif,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"
+                hidden
+                onChange={chooseStatusMedia}
+              />
+              <button
+                className={styles.secondaryButton}
+                type="button"
+                disabled={statusSubmitting}
+                onClick={() => statusMediaInputRef.current?.click()}
+              >
+                <ImagePlus aria-hidden="true" />
+                Add photo or video
+              </button>
+              {statusMedia && (
+                <div className={styles.statusMediaSelection}>
+                  <span>
+                    {statusMedia.type.startsWith("video/") ? "Video" : "Photo"}:{" "}
+                    {statusMedia.name} · {formatFileSize(statusMedia.size)}
+                  </span>
+                  <button
+                    className={styles.textButton}
+                    type="button"
+                    disabled={statusSubmitting}
+                    onClick={() => setStatusMedia(null)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+              <div className={styles.statusComposerFooter}>
+                <div className={styles.statusAudiencePicker}>
+                  <label htmlFor="status-visibility">Who can see it?</label>
+                  <select
+                    id="status-visibility"
+                    value={statusVisibility}
+                    onChange={(event) =>
+                      setStatusVisibility(
+                        event.target.value as "everyone" | "contacts" | "nobody",
+                      )
+                    }
+                  >
+                    <option value="contacts">My contacts</option>
+                    <option value="everyone">Everyone</option>
+                    <option value="nobody">Only me</option>
+                  </select>
+                </div>
+                <button
+                  className={styles.primaryButton}
+                  type="submit"
+                  disabled={(!statusDraft.trim() && !statusMedia) || statusSubmitting}
+                >
+                  {statusSubmitting ? "Sharing…" : "Share status"}
+                </button>
+              </div>
+              {statusesError && (
+                <p className={styles.dialogError} role="alert">{statusesError}</p>
+              )}
+            </form>
+          </section>
+        </div>
+      )}
       {activeStatus && (
         <div
           className={styles.statusViewerBackdrop}
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setActiveStatus(null);
+            if (event.target === event.currentTarget) closeStatusViewer();
           }}
         >
           <section
@@ -3567,7 +4034,18 @@ export default function ConnectifyWorkspace({
             aria-labelledby="status-viewer-title"
           >
             <div className={styles.statusViewerProgress} aria-hidden="true">
-              <span />
+              {statusQueue.map((status, index) => (
+                <span
+                  className={
+                    index < activeStatusIndex
+                      ? styles.statusProgressComplete
+                      : index === activeStatusIndex
+                        ? styles.statusProgressCurrent
+                        : ""
+                  }
+                  key={status.id}
+                />
+              ))}
             </div>
             <header className={styles.statusViewerHeader}>
               <span className={styles.statusViewerAvatar}>
@@ -3581,15 +4059,44 @@ export default function ConnectifyWorkspace({
                 <strong id="status-viewer-title">{activeStatus.fullName}</strong>
                 <small>{timeLabel(activeStatus.createdAt)}</small>
               </span>
+              {activeStatus.userId === activeUserId && (
+                <button
+                  type="button"
+                  className={styles.statusViewerDelete}
+                  onClick={() => void deleteStatus(activeStatus.id)}
+                >
+                  Delete
+                </button>
+              )}
               <button
                 type="button"
                 className={styles.statusViewerClose}
                 aria-label="Close status"
-                onClick={() => setActiveStatus(null)}
+                onClick={closeStatusViewer}
               >
                 <X aria-hidden="true" />
               </button>
             </header>
+            {statusQueue.length > 1 && (
+              <div className={styles.statusViewerNavigation}>
+                <button
+                  type="button"
+                  aria-label="Previous status"
+                  disabled={activeStatusIndex === 0}
+                  onClick={() => stepStatus(-1)}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next status"
+                  disabled={activeStatusIndex >= statusQueue.length - 1}
+                  onClick={() => stepStatus(1)}
+                >
+                  <ChevronRight aria-hidden="true" />
+                </button>
+              </div>
+            )}
             {activeStatus.mediaUrl && activeStatus.kind === "image" && (
               <img
                 className={styles.statusViewerMedia}
@@ -3610,6 +4117,9 @@ export default function ConnectifyWorkspace({
               <p className={styles.statusViewerText}>{activeStatus.text}</p>
             )}
             <small className={styles.statusViewerUsername}>@{activeStatus.username}</small>
+            {statusesError && (
+              <p className={styles.statusViewerError} role="alert">{statusesError}</p>
+            )}
           </section>
         </div>
       )}
@@ -3641,18 +4151,76 @@ export default function ConnectifyWorkspace({
                   playsInline
                 />
               )}
+              {remotePlaybackBlocked && (
+                <button
+                  className={styles.callPlaybackPrompt}
+                  type="button"
+                  onClick={() => {
+                    if (remoteVideoRef.current) {
+                      void remoteVideoRef.current.play()
+                        .then(() => setRemotePlaybackBlocked(false))
+                        .catch(() => setRemotePlaybackBlocked(true));
+                    }
+                  }}
+                >
+                  Tap to play call audio/video
+                </button>
+              )}
             </div>
             <strong>
               {incomingCall ? "Incoming " : ""}
               {callKind} call
             </strong>
             {callConversation && <small>{callConversation.name}</small>}
+            <p className={styles.callStatus} role="status">{callStatusLabel}</p>
+            {incomingCall && (
+              <small className={styles.callPermissionHint}>
+                Allow microphone access, and camera access for video, to accept.
+              </small>
+            )}
             {callError && <p className={styles.dialogError} role="alert">{callError}</p>}
             <div className={styles.callActions}>
               {incomingCall && (
-                <button className={styles.primaryButton} type="button" onClick={() => void acceptCall()}>
-                  Accept
+                <button
+                  className={styles.primaryButton}
+                  type="button"
+                  disabled={callStarting}
+                  onClick={() => void acceptCall()}
+                >
+                  {callStarting ? "Connecting…" : "Accept"}
                 </button>
+              )}
+              {activeCall && (
+                <>
+                  <button
+                    className={`${styles.callControl} ${
+                      microphoneEnabled ? "" : styles.callControlDisabled
+                    }`}
+                    type="button"
+                    aria-label={microphoneEnabled ? "Mute microphone" : "Unmute microphone"}
+                    aria-pressed={microphoneEnabled}
+                    title={microphoneEnabled ? "Mute microphone" : "Unmute microphone"}
+                    onClick={toggleCallMicrophone}
+                  >
+                    {microphoneEnabled ? <Mic aria-hidden="true" /> : <MicOff aria-hidden="true" />}
+                    <span>{microphoneEnabled ? "Mute" : "Unmute"}</span>
+                  </button>
+                  {activeCall.kind === "video" && (
+                    <button
+                      className={`${styles.callControl} ${
+                        cameraEnabled ? "" : styles.callControlDisabled
+                      }`}
+                      type="button"
+                      aria-label={cameraEnabled ? "Turn camera off" : "Turn camera on"}
+                      aria-pressed={cameraEnabled}
+                      title={cameraEnabled ? "Turn camera off" : "Turn camera on"}
+                      onClick={toggleCallCamera}
+                    >
+                      {cameraEnabled ? <Video aria-hidden="true" /> : <VideoOff aria-hidden="true" />}
+                      <span>{cameraEnabled ? "Camera" : "Camera off"}</span>
+                    </button>
+                  )}
+                </>
               )}
               <button
                 className={styles.dangerButton}
