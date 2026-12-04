@@ -41,10 +41,12 @@ type ApiResult = {
 
 export function ProfilePageForm({
   profile,
-  smsVerificationAvailable
+  smsVerificationAvailable,
+  theme
 }: {
   profile: ProfileData;
   smsVerificationAvailable: boolean;
+  theme: SettingsData["theme"];
 }) {
   const [loading, setLoading] = useState(false);
   const [photoLoading, setPhotoLoading] = useState(false);
@@ -205,7 +207,7 @@ export function ProfilePageForm({
   }
 
   return (
-    <main className="account-page">
+    <main className="account-page" data-theme={theme}>
       <header className="account-page-header">
         <Link href="/" aria-label="Back to chats">←</Link>
         <h1>Your profile</h1>
@@ -353,7 +355,7 @@ export function SettingsPageForm({
   }
 
   return (
-    <main className="account-page">
+    <main className="account-page" data-theme={settings.theme}>
       <header className="account-page-header">
         <Link href="/" aria-label="Back to chats">←</Link>
         <h1>Settings</h1>

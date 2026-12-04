@@ -1375,9 +1375,41 @@ button {
 }
 
 .account-page {
+  --connectify-green: #5b43f5;
+  --connectify-active: #efecff;
+  --connectify-soft: #f3f1ff;
+  --connectify-text: #0b1238;
+  --connectify-muted: #626a92;
+  --connectify-line: #eae8f6;
+  --connectify-panel: #fff;
   min-height: 100dvh;
   padding: 0 20px 36px;
-  background: var(--connectify-soft);
+  background: #f3f1ff;
+  color: var(--connectify-text);
+}
+
+.account-page[data-theme="dark"] {
+  --connectify-green: #a99cff;
+  --connectify-active: #222547;
+  --connectify-soft: #222547;
+  --connectify-text: #eef0ff;
+  --connectify-muted: #a3a8cf;
+  --connectify-line: #272a4d;
+  --connectify-panel: #15172f;
+  background: #101226;
+}
+
+@media (prefers-color-scheme: dark) {
+  .account-page[data-theme="system"] {
+    --connectify-green: #a99cff;
+    --connectify-active: #222547;
+    --connectify-soft: #222547;
+    --connectify-text: #eef0ff;
+    --connectify-muted: #a3a8cf;
+    --connectify-line: #272a4d;
+    --connectify-panel: #15172f;
+    background: #101226;
+  }
 }
 
 .account-page-header {
@@ -1396,7 +1428,7 @@ button {
   place-items: center;
   border: 1px solid var(--connectify-line);
   border-radius: 50%;
-  background: #fff;
+  background: var(--connectify-panel);
   color: var(--connectify-text);
   font-size: 22px;
   text-decoration: none;
@@ -1413,7 +1445,7 @@ button {
   padding: 22px;
   border: 1px solid var(--connectify-line);
   border-radius: 16px;
-  background: #fff;
+  background: var(--connectify-panel);
 }
 
 .account-panel h2 {
@@ -1473,7 +1505,7 @@ button {
   margin-top: 6px;
   padding: 0;
   background: transparent;
-  color: #007f68;
+  color: var(--connectify-green);
   font-size: 12px;
   font-weight: 650;
 }
@@ -1507,7 +1539,7 @@ button {
   padding: 9px 12px;
   border: 1px solid var(--connectify-line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--connectify-panel);
   color: var(--connectify-text);
 }
 
@@ -1540,7 +1572,7 @@ button {
   padding: 0 15px;
   border: 1px solid var(--connectify-line);
   border-radius: 22px;
-  background: #fff;
+  background: var(--connectify-panel);
   color: var(--connectify-text);
   font-size: 13px;
   text-decoration: none;
@@ -1562,8 +1594,41 @@ button {
 
 .setting-row input[type="checkbox"] {
   width: 42px;
-  height: 23px;
-  accent-color: var(--connectify-green);
+  height: 25px;
+  flex: none;
+  appearance: none;
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 99px;
+  background: #a9a9c2;
+  cursor: pointer;
+  transition: background 180ms ease;
+}
+
+.setting-row input[type="checkbox"]::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: #fff;
+  content: "";
+  transition: transform 180ms ease;
+}
+
+.setting-row input[type="checkbox"]:checked {
+  background: var(--connectify-green);
+}
+
+.setting-row input[type="checkbox"]:checked::after {
+  transform: translateX(17px);
+}
+
+.setting-row input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .setting-row select {
@@ -1591,6 +1656,14 @@ button {
 .account-error {
   max-width: 920px;
   margin: 0 auto 14px;
+}
+
+.account-page .auth-submit {
+  background: linear-gradient(100deg, #5b43f5, #4a28e8);
+}
+
+.account-page .auth-submit:hover:not(:disabled) {
+  box-shadow: 0 8px 20px rgb(91 67 245 / 22%);
 }
 
 @media (max-width: 620px) {

@@ -3277,6 +3277,12 @@ export default function ConnectifyWorkspace({
             <span>{label}</span>
           </button>
         ))}
+        {isAuthenticated && (
+          <Link className={styles.mobileAccountNav} href="/settings" aria-label="Settings">
+            <Settings aria-hidden="true" />
+            <span>Settings</span>
+          </Link>
+        )}
         <button
           type="button"
           onClick={() => setThemeMenuOpen((open) => !open)}
