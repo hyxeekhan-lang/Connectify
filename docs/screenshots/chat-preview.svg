@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" role="img" aria-labelledby="title description">
+  <title id="title">Connectify chat workspace preview</title>
+  <desc id="description">Illustrative chat workspace showing navigation, conversation list, status updates, direct chat, voice note playback, and voice and video call controls.</desc>
+  <defs>
+    <pattern id="wallpaper" width="72" height="72" patternUnits="userSpaceOnUse">
+      <path d="M10 15q8-10 16 0t-8 12q-8-2-8-12zm42 34a8 8 0 1 1 0-1V33l18-3v20a8 8 0 1 1 0-1V36l-18 3z" fill="none" stroke="#688779" stroke-opacity=".08" stroke-width="2"/>
+    </pattern>
+    <style>
+      text { font-family: Inter, ui-sans-serif, system-ui, Segoe UI, sans-serif; fill: #18332a; }
+      .muted { fill: #788780; }
+      .small { font-size: 13px; }
+      .tiny { font-size: 11px; }
+      .name { font-size: 15px; font-weight: 700; }
+      .icon { fill: none; stroke: #078b70; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+  </defs>
+  <rect width="1440" height="900" fill="#eaf3ef"/>
+  <rect x="52" y="34" width="1336" height="832" rx="22" fill="#fff" stroke="#d7e2dc"/>
+
+  <rect x="52" y="34" width="74" height="832" rx="22" fill="#f3f8f5"/>
+  <path d="M104 34h22v832h-22" fill="#f3f8f5"/>
+  <rect x="70" y="55" width="38" height="38" rx="12" fill="#078b70"/>
+  <text x="89" y="82" text-anchor="middle" font-size="26" font-weight="800" fill="#fff">C</text>
+  <circle cx="89" cy="142" r="20" fill="#dff3ea"/><path d="M81 142h16m-8-8v16" class="icon"/>
+  <circle cx="89" cy="201" r="20" fill="#dff3ea"/><path d="M80 195h18v13H80zm0 2 9 7 9-7" class="icon"/>
+  <circle cx="89" cy="260" r="20" fill="#dff3ea"/><path d="M89 248v16m-7-7 7 7 7-7" class="icon"/>
+  <circle cx="89" cy="804" r="20" fill="#e7f2ed"/><circle cx="89" cy="804" r="9" fill="#8bbba4"/>
+
+  <rect x="126" y="34" width="360" height="832" fill="#fff"/>
+  <path d="M486 34v832" stroke="#e4ebe7"/>
+  <text x="153" y="83" font-size="25" font-weight="750">Chats</text>
+  <circle cx="431" cy="75" r="17" fill="#f1f6f3"/>
+  <circle cx="428" cy="72" r="7" class="icon"/><path d="m434 78 7 7" class="icon"/>
+  <rect x="151" y="104" width="307" height="42" rx="13" fill="#f2f6f4"/>
+  <circle cx="172" cy="125" r="7" class="icon"/><path d="m177 130 5 5" class="icon"/>
+  <text x="190" y="130" class="small muted">Search or start a new chat</text>
+  <text x="153" y="181" class="tiny" font-weight="700" fill="#078b70">UPDATES</text>
+  <circle cx="178" cy="220" r="22" fill="#dff4e9" stroke="#078b70" stroke-width="3"/>
+  <text x="178" y="226" text-anchor="middle" font-size="14" font-weight="700">You</text>
+  <circle cx="246" cy="220" r="22" fill="#cfe7d9" stroke="#16b881" stroke-width="3"/>
+  <text x="246" y="226" text-anchor="middle" font-size="14" font-weight="700">FA</text>
+  <circle cx="314" cy="220" r="22" fill="#e8d9c8" stroke="#16b881" stroke-width="3"/>
+  <text x="314" y="226" text-anchor="middle" font-size="14" font-weight="700">SK</text>
+  <circle cx="382" cy="220" r="22" fill="#d6e0f0" stroke="#b9c9de" stroke-width="3"/>
+  <text x="382" y="226" text-anchor="middle" font-size="14" font-weight="700">AM</text>
+  <text x="178" y="260" text-anchor="middle" class="tiny">My status</text>
+  <text x="246" y="260" text-anchor="middle" class="tiny">Fajar</text>
+  <text x="314" y="260" text-anchor="middle" class="tiny">Sara</text>
+  <text x="382" y="260" text-anchor="middle" class="tiny">Ali</text>
+  <path d="M146 282h326" stroke="#e8eeea"/>
+
+  <circle cx="178" cy="332" r="25" fill="#dff3ea"/><text x="178" y="338" text-anchor="middle" font-size="14" font-weight="700">FA</text>
+  <text x="218" y="327" class="name">Fajar Ali</text><text x="218" y="349" class="small muted">Voice note</text><text x="444" y="327" text-anchor="end" class="tiny muted">11:02</text>
+  <rect x="138" y="291" width="338" height="82" rx="14" fill="#eaf8f1"/>
+  <circle cx="178" cy="332" r="25" fill="#dff3ea"/><text x="178" y="338" text-anchor="middle" font-size="14" font-weight="700">FA</text>
+  <text x="218" y="327" class="name">Fajar Ali</text><text x="218" y="349" class="small muted">Voice note · 0:12</text><text x="444" y="327" text-anchor="end" class="tiny muted">11:02</text>
+  <circle cx="178" cy="419" r="25" fill="#f1e4d7"/><text x="178" y="425" text-anchor="middle" font-size="14" font-weight="700">SK</text>
+  <text x="218" y="414" class="name">Sara Khan</text><text x="218" y="436" class="small muted">Are you free today?</text><text x="444" y="414" text-anchor="end" class="tiny muted">10:48</text>
+  <circle cx="178" cy="506" r="25" fill="#dce8f7"/><text x="178" y="512" text-anchor="middle" font-size="14" font-weight="700">AM</text>
+  <text x="218" y="501" class="name">Ali Malik</text><text x="218" y="523" class="small muted">Shared a photo</text><text x="444" y="501" text-anchor="end" class="tiny muted">Yesterday</text>
+  <circle cx="178" cy="593" r="25" fill="#e7e2f4"/><text x="178" y="599" text-anchor="middle" font-size="14" font-weight="700">HZ</text>
+  <text x="218" y="588" class="name">Home group</text><text x="218" y="610" class="small muted">Hammad: See you soon</text><text x="444" y="588" text-anchor="end" class="tiny muted">Yesterday</text>
+  <path d="M149 650h320" stroke="#edf1ee"/>
+  <text x="153" y="688" class="small muted">Find someone by name, username, or email</text>
+
+  <rect x="486" y="34" width="902" height="73" fill="#fff"/>
+  <path d="M486 107h902" stroke="#e3eae6"/>
+  <circle cx="527" cy="70" r="23" fill="#dff3ea"/><text x="527" y="76" text-anchor="middle" font-size="14" font-weight="700">FA</text>
+  <text x="564" y="66" class="name">Fajar Ali</text><text x="564" y="87" class="small muted">Connectify contact</text>
+  <circle cx="1274" cy="70" r="19" fill="#eff7f3"/><path d="M1267 67q0-5 5-5h5q5 0 5 5v6q0 5-5 5h-2l-5 4v-5q-3-1-3-5z" class="icon"/>
+  <circle cx="1319" cy="70" r="19" fill="#eff7f3"/><path d="M1311 69v-2q0-3 3-3h4q3 0 3 3v6q0 3-3 3h-4q-3 0-3-3zm10 0 6-4v11l-6-4" class="icon"/>
+  <circle cx="1361" cy="70" r="19" fill="#eff7f3"/><path d="M1355 64v12q0 5 6 5t6-5V64m-6 17v4m-5 0h10" class="icon"/>
+
+  <rect x="486" y="108" width="902" height="680" fill="#f5f8f5"/>
+  <rect x="486" y="108" width="902" height="680" fill="url(#wallpaper)"/>
+  <rect x="1008" y="155" width="328" height="74" rx="14" fill="#d9f8c7"/>
+  <text x="1032" y="184" class="small">Hey Fajar, how are you?</text>
+  <text x="1032" y="210" class="tiny muted">11:01  ✓✓</text>
+  <rect x="535" y="252" width="340" height="74" rx="14" fill="#fff"/>
+  <text x="558" y="282" class="small">Doing well! Just sent you a voice note.</text>
+  <text x="558" y="307" class="tiny muted">11:02</text>
+  <rect x="956" y="350" width="380" height="113" rx="16" fill="#d9f8c7"/>
+  <circle cx="989" cy="389" r="17" fill="#078b70"/>
+  <path d="M984 382v14l12-7z" fill="#fff"/>
+  <g stroke="#078b70" stroke-width="3" stroke-linecap="round">
+    <path d="M1022 386v8m9-14v20m9-12v7m9-18v27m9-15v10m9-19v19m9-13v8m9-17v17m9-11v8m9-20v23m9-15v10m9-18v17m9-12v8m9-20v21m9-13v9m9-16v14m9-9v8m9-14v12"/>
+  </g>
+  <text x="983" y="440" class="tiny muted">Voice note · 0:12  ·  11:03  ✓✓</text>
+  <rect x="535" y="503" width="290" height="60" rx="14" fill="#fff"/>
+  <text x="558" y="539" class="small">Thanks, I&apos;ll listen now.</text>
+  <rect x="954" y="588" width="382" height="64" rx="14" fill="#d9f8c7"/>
+  <text x="978" y="617" class="small">We can have a quick call too.</text>
+  <text x="978" y="638" class="tiny muted">11:04  ✓✓</text>
+
+  <rect x="486" y="788" width="902" height="78" fill="#fff"/>
+  <path d="M486 788h902" stroke="#e2e9e5"/>
+  <circle cx="527" cy="827" r="19" fill="#f1f6f3"/><path d="M527 817v20m-10-10h20" class="icon"/>
+  <rect x="561" y="806" width="662" height="42" rx="21" fill="#f2f6f4"/>
+  <text x="584" y="832" class="small muted">Type a message</text>
+  <circle cx="1184" cy="827" r="15" class="icon"/><circle cx="1179" cy="823" r="1.5" fill="#078b70"/><circle cx="1189" cy="823" r="1.5" fill="#078b70"/><path d="M1179 831q5 5 10 0" class="icon"/>
+  <circle cx="1268" cy="827" r="19" fill="#eff7f3"/><path d="M1268 837v-20m-8 8 8-8 8 8" class="icon"/>
+  <circle cx="1326" cy="827" r="21" fill="#078b70"/><path d="m1318 827 16-8-6 17-3-7z" fill="#fff"/>
+</svg>

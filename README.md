@@ -1,8 +1,22 @@
-# Connectify
+<p align="center">
+  <img src="./public/icons/connectify.svg" alt="Connectify logo" width="88" height="88">
+</p>
 
-Connectify is a WhatsApp-inspired messaging application built with Next.js, React, TypeScript, PostgreSQL, and Socket.IO. The project keeps the original static prototype and assets while adding a database-backed application, authenticated APIs, and a responsive chat workspace.
+<h1 align="center">Connectify</h1>
 
-> **Project status:** The web app is deployed at [connectify-ui-mu.vercel.app](https://connectify-ui-mu.vercel.app). The production build, TypeScript check, and current unit tests pass. External integrations such as Cloudinary and the persistent realtime service must be configured and healthy for their features to work.
+<p align="center">Private chats, voice notes, calls, and status updates—together in an installable messaging app.</p>
+
+<p align="center">
+  <a href="https://connectify-ui-mu.vercel.app">Open Connectify</a>
+  ·
+  <a href="./ARCHITECTURE.md">Architecture and flows</a>
+  ·
+  <a href="./API_DOCUMENTATION.md">API reference</a>
+</p>
+
+Connectify is a WhatsApp-inspired messaging app built with Next.js, React, TypeScript, Neon PostgreSQL, Drizzle ORM, Socket.IO, WebRTC, and Cloudinary. It provides email-based accounts, direct and group chats, voice notes, one-to-one voice/video calls, and 24-hour status updates.
+
+> **Production:** [connectify-ui-mu.vercel.app](https://connectify-ui-mu.vercel.app) on Vercel. The persistent Socket.IO service runs separately on [Render](https://connectify-realtime.onrender.com). Uploads, email, Google sign-in, and live calls depend on their respective provider settings and health.
 
 ## Contents
 
@@ -23,6 +37,7 @@ Connectify is a WhatsApp-inspired messaging application built with Next.js, Reac
 ## Features
 
 - Account registration, login, logout, session handling, and password-reset flow.
+- Email is sufficient to register; phone verification is optional and used only when Twilio Verify is configured.
 - Direct and group conversations with persisted message history.
 - Message delivery/read receipts, reactions, forwarding, editing, deletion, and personal stars through API capabilities.
 - User discovery, contacts, privacy settings, block/report workflows, and notifications.
@@ -39,6 +54,30 @@ Connectify is a WhatsApp-inspired messaging application built with Next.js, Reac
 
 Push notifications and complete workspace UI for all message-management API actions are not implemented. Calls require an active realtime service and browser media permissions; the current client uses STUN without a configured TURN relay, so some networks may not connect.
 
+## Product previews
+
+These lightweight SVG previews show the current sign-in, signup, and chat experiences. The workspace preview is illustrative and contains no account or conversation data.
+
+<table>
+  <tr>
+    <td align="center"><strong>Sign in</strong><br><img src="./docs/screenshots/login-preview.svg" alt="Connectify sign-in screen preview" width="100%"></td>
+    <td align="center"><strong>Create an account</strong><br><img src="./docs/screenshots/signup-preview.svg" alt="Connectify signup screen preview" width="72%"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><strong>Chat workspace, voice notes, and call controls</strong><br><img src="./docs/screenshots/chat-preview.svg" alt="Connectify chat workspace preview with voice note and call controls" width="100%"></td>
+  </tr>
+</table>
+
+## Main user flows
+
+1. **Create an account:** register with full name, username, email, and password; phone verification is optional.
+2. **Find people:** search by name or username, or use an exact email match, then open a direct chat.
+3. **Chat:** send messages and supported attachments; messages persist in PostgreSQL, while Socket.IO keeps connected conversation views up to date.
+4. **Send a voice note:** allow microphone access, record and stop, then send the queued audio attachment. Members of that conversation can play it inline.
+5. **Start a call:** use the phone or video icon in a direct chat. The realtime service relays call signaling; browsers exchange audio/video directly using WebRTC.
+6. **Share a status:** post text, a photo, or a video with an optional caption and audience setting. Statuses expire after 24 hours.
+7. **Install the PWA:** use the browser's install control when available; the app includes a manifest and an offline fallback page.
+
 ## Architecture
 
 ![Connectify architecture diagram](./docs/architecture.svg)
@@ -52,6 +91,7 @@ Push notifications and complete workspace UI for all message-management API acti
 5. The client uses REST responses as the source of truth and uses realtime events to refresh open views.
 6. For attachments and status media, Next.js signs restricted Cloudinary uploads. The status-media route rechecks status expiry, visibility, and blocks before redirecting to a short-lived private URL.
 7. For calls, Socket.IO relays WebRTC offer/answer/ICE signaling between direct-chat members. After negotiation, audio/video travels peer-to-peer between browsers rather than through Vercel or the realtime service.
+8. Voice notes are recorded in the browser, uploaded as authenticated audio attachments, then played inline by conversation members through the authorized attachment route.
 
 The web application and realtime service are separate deployables. Vercel hosts the Next.js application; the persistent Socket.IO process needs a separate Node.js host.
 
@@ -70,6 +110,9 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the architecture and detailed flows
 │       └── ...              # Chat, HTTP, realtime, and storage helpers
 ├── realtime/
 │   └── server.ts            # Separate persistent Socket.IO service
+├── docs/
+│   ├── architecture.svg     # System architecture diagram
+│   └── screenshots/         # README product-preview illustrations
 ├── assets/, css/, public/   # Original prototype and application assets
 ├── drizzle.config.ts        # Drizzle migration configuration
 ├── .env.example             # Environment variable names; no credentials
@@ -109,26 +152,42 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the architecture and detailed flows
 
 The web interface can render without external services, but authenticated data features require a reachable database and the expected schema. Upload, email, and realtime features also require their respective providers.
 
+### Useful commands
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start the Next.js development server |
+| `npm run realtime:dev` | Start the Socket.IO service locally |
+| `npm run typecheck` | Run the TypeScript compiler without emitting files |
+| `npm test` | Run the Vitest suite |
+| `npm run lint` | Run ESLint |
+| `npm run build` | Create the production web build |
+| `npm run db:generate` | Generate a Drizzle migration; review the SQL before applying |
+| `npm run db:migrate` | Apply reviewed migrations to the configured database |
+
 ## Environment variables
 
-Set production values through the hosting provider's secret/environment settings. Keep secrets server-side; only `NEXT_PUBLIC_REALTIME_URL` is intended for the browser bundle.
+Set production values through the hosting provider's environment settings. Keep secrets server-side; only the explicitly listed `NEXT_PUBLIC_*` configuration values are intended for the browser bundle.
 
 | Variable | Required for | Description |
 |---|---|---|
 | `DATABASE_URL` | Database-backed web routes and realtime | Neon PostgreSQL connection string |
-| `AUTH_SECRET` | Authentication and rate limiting | Random private secret, at least 32 characters; same value for web and realtime |
+| `AUTH_SECRET` | Web authentication and rate limiting | Random private secret, at least 32 characters |
 | `APP_ORIGIN` | Production security checks and realtime | Canonical deployed application origin, e.g. `https://your-app.example` |
 | `REALTIME_SERVER_URL` | Server-to-server event publishing | Private/internal base URL of the realtime service |
 | `REALTIME_SERVER_SECRET` | Web/realtime communication | Shared private bearer secret; never expose to browser code |
+| `REALTIME_AUTH_SECRET` | Optional web/realtime authentication | Private signing secret for short-lived Socket.IO tokens; if set, use the same value in both services. Otherwise the services fall back to `AUTH_SECRET`. |
 | `NEXT_PUBLIC_REALTIME_URL` | Browser realtime connection | Public HTTPS/WSS Socket.IO URL |
 | `REALTIME_PORT` | Realtime service | Listen port; defaults to `3001` |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID` | Google sign-in | Firebase web app configuration; authorize the deployed domain |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | Optional phone verification | Server-side Twilio Verify credentials |
 | `CLOUDINARY_CLOUD_NAME` | Upload/download features | Cloudinary cloud name |
 | `CLOUDINARY_API_KEY` | Upload/download features | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | Upload/download features | Cloudinary API secret; server-side only |
 | `SMTP_URL` | Password-reset email | SMTP transport connection URL |
 | `MAIL_FROM` | Password-reset email | Verified sender address |
 
-`NEXT_PUBLIC_*` values are included in browser-side code. Do not put credentials in any `NEXT_PUBLIC_*` variable.
+Voice notes, images, files, and photo/video status uploads use Cloudinary. The production web app and realtime service must share the same `DATABASE_URL`, `REALTIME_AUTH_SECRET`, and `REALTIME_SERVER_SECRET` where indicated. `NEXT_PUBLIC_*` values are included in browser-side code; never place private credentials in those variables.
 
 ## Database and migrations
 
@@ -178,7 +237,7 @@ The browser obtains a short-lived token from `/api/realtime-token` and connects 
 
 Implemented event families include conversation joins, typing indicators, messages, delivery/read receipts, conversation settings, notifications, status updates, and direct-call signaling (`call:offer`, `call:answer`, `call:ice`, `call:end`). The current workspace uses REST to send messages; persisted message writes continue to work if realtime publishing is unavailable.
 
-The internal `/internal/broadcast` endpoint uses `REALTIME_SERVER_SECRET`. Keep it private and do not expose this secret to browsers or logs. `/health` on the realtime service is a liveness check, not a database-readiness check.
+The internal `/internal/broadcast` endpoint uses `REALTIME_SERVER_SECRET`. Keep it private and do not expose this secret to browsers or logs. `/health` on the realtime service is a liveness check, not a database-readiness check. Voice-note audio itself is sent as a normal authenticated message attachment.
 
 See [SOCKET_EVENTS.md](./SOCKET_EVENTS.md).
 
@@ -196,9 +255,9 @@ Uploaded file metadata is checked, but this application does not independently s
 
 ## Deployment
 
-Deploy the Next.js web application to Vercel or another compatible host. Configure the web environment variables in the hosting dashboard, including the Neon connection string, `AUTH_SECRET`, and `APP_ORIGIN`.
+Deploy the Next.js web application to Vercel or another compatible host. Configure the web environment variables in the hosting dashboard, including the Neon connection string, `AUTH_SECRET`, `REALTIME_AUTH_SECRET`, `REALTIME_SERVER_SECRET`, and `APP_ORIGIN`.
 
-The Socket.IO service is a separate persistent Node.js application. Configure its database/auth settings and the shared realtime secret; then set the server-side `REALTIME_SERVER_URL` and browser-facing `NEXT_PUBLIC_REALTIME_URL` for the web app. Vercel serverless functions should not be used as the persistent Socket.IO host.
+The Socket.IO service is a separate persistent Node.js application. Configure its `DATABASE_URL`, `REALTIME_AUTH_SECRET`, and `REALTIME_SERVER_SECRET` to match the web app; then set the server-side `REALTIME_SERVER_URL` and browser-facing `NEXT_PUBLIC_REALTIME_URL` for the web app. Vercel serverless functions should not be used as the persistent Socket.IO host.
 
 Set Cloudinary and SMTP variables when enabling uploads and password reset. Configure the final deployed app origin and HTTPS/WSS URLs before production use. Review migration SQL before changing any database.
 
@@ -208,7 +267,7 @@ See [DEPLOYMENT.md](./DEPLOYMENT.md) for the full environment-variable and hosti
 
 - `npm run typecheck` passes.
 - `npm run lint` completes with non-blocking warnings, primarily for image optimization and navigation.
-- The production Vercel deployment completed successfully. The production build includes the status-media API route.
+- The production Vercel deployment completed successfully. The application includes the status-media and authorized audio-attachment routes.
 - `npm test` currently passes 12 unit tests for phone normalization and registration validation. Database-backed integration tests need an isolated test database.
 - Cloudinary credentials are required for photo/video statuses and file uploads. SMTP and Twilio Verify are optional integrations. Calls also require a healthy persistent realtime service and user-granted microphone/camera access. Production media and calls should be tested using two signed-in accounts before relying on them.
 - Firebase Google sign-in requires enabling the Google provider and adding the deployed domain to Firebase Authentication's authorized domains.
