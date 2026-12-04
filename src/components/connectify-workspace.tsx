@@ -8,6 +8,7 @@ import {
   Info,
   LogIn,
   LogOut,
+  Mic,
   MessageCircle,
   MessageSquarePlus,
   Moon,
@@ -18,6 +19,7 @@ import {
   Send,
   Settings,
   Smile,
+  Square,
   Star,
   Sun,
   Users,
@@ -360,6 +362,8 @@ export default function ConnectifyWorkspace({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [recordingVoiceNote, setRecordingVoiceNote] = useState(false);
+  const [voiceNoteDuration, setVoiceNoteDuration] = useState(0);
   const [pendingAttachments, setPendingAttachments] = useState<
     PendingAttachment[]
   >([]);
@@ -419,6 +423,11 @@ export default function ConnectifyWorkspace({
   const messageInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const statusMediaInputRef = useRef<HTMLInputElement>(null);
+  const voiceRecorderRef = useRef<MediaRecorder | null>(null);
+  const voiceStreamRef = useRef<MediaStream | null>(null);
+  const voiceChunksRef = useRef<Blob[]>([]);
+  const voiceTimerRef = useRef<number | null>(null);
+  const discardVoiceRecordingRef = useRef(false);
   const realtimeSocketRef = useRef<Socket | null>(null);
   const joinedConversationsRef = useRef(new Set<string>());
   const messagesLoadingRef = useRef(new Set<string>());
@@ -440,6 +449,17 @@ export default function ConnectifyWorkspace({
   const selectedMessages = selectedChatId
     ? messagesByChat[selectedChatId] ?? []
     : [];
+
+  useEffect(() => () => {
+    discardVoiceRecordingRef.current = true;
+    if (voiceTimerRef.current !== null) {
+      window.clearInterval(voiceTimerRef.current);
+    }
+    if (voiceRecorderRef.current?.state === "recording") {
+      voiceRecorderRef.current.stop();
+    }
+    voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
 
   const fetchChats = useCallback(
     async (signal?: AbortSignal, silent = false) => {
@@ -1579,6 +1599,7 @@ export default function ConnectifyWorkspace({
       (!body && pendingAttachments.length === 0) ||
       sending ||
       uploadingFile ||
+      recordingVoiceNote ||
       messagesStatus !== "loaded"
     ) return;
     setSending(true);
@@ -1653,21 +1674,15 @@ export default function ConnectifyWorkspace({
     }
   }
 
-  async function uploadAttachment(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
+  async function uploadAttachmentFile(file: File): Promise<PendingAttachment> {
     if (pendingAttachments.length >= 5) {
-      setAttachmentError("A message can include up to 5 attachments.");
-      return;
+      throw new Error("A message can include up to 5 attachments.");
     }
     if (file.size < 1 || file.size > 25 * 1024 * 1024) {
-      setAttachmentError("Each attachment must be 25 MB or smaller.");
-      return;
+      throw new Error("Each attachment must be 25 MB or smaller.");
     }
     if (pendingAttachments.reduce((total, item) => total + item.sizeBytes, 0) + file.size > 25 * 1024 * 1024) {
-      setAttachmentError("Attachments in one message must total no more than 25 MB.");
-      return;
+      throw new Error("Attachments in one message must total no more than 25 MB.");
     }
 
     setUploadingFile(true);
@@ -1722,21 +1737,146 @@ export default function ConnectifyWorkspace({
       if (!isRecord(uploaded) || uploaded.public_id !== signature.publicId) {
         throw new Error("The uploaded file could not be verified.");
       }
-      setPendingAttachments((current) => [
-        ...current,
-        {
-          publicId: signature.publicId as string,
-          fileName: file.name,
-          mimeType: file.type,
-          sizeBytes: file.size,
-        },
-      ]);
+      return {
+        publicId: signature.publicId as string,
+        fileName: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+      };
     } catch (error) {
-      setAttachmentError(
+      throw new Error(
         error instanceof Error ? error.message : "File upload failed.",
       );
     } finally {
       setUploadingFile(false);
+    }
+  }
+
+  async function uploadAttachment(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const attachment = await uploadAttachmentFile(file);
+      setPendingAttachments((current) => [...current, attachment]);
+    } catch (error) {
+      setAttachmentError(
+        error instanceof Error ? error.message : "File upload failed.",
+      );
+    }
+  }
+
+  function stopVoiceNoteRecording() {
+    const recorder = voiceRecorderRef.current;
+    if (recorder?.state === "recording") recorder.stop();
+    setRecordingVoiceNote(false);
+    if (voiceTimerRef.current !== null) {
+      window.clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+  }
+
+  async function startVoiceNoteRecording() {
+    if (typeof MediaRecorder === "undefined") {
+      setAttachmentError("Voice notes are not supported by this browser.");
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setAttachmentError("This browser cannot access a microphone for voice notes.");
+      return;
+    }
+
+    discardVoiceRecordingRef.current = false;
+    setAttachmentError("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceStreamRef.current = stream;
+      const mimeType = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+        "audio/ogg",
+      ].find((candidate) => MediaRecorder.isTypeSupported(candidate));
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      voiceRecorderRef.current = recorder;
+      voiceChunksRef.current = [];
+      setVoiceNoteDuration(0);
+      recorder.ondataavailable = (event) => {
+        if (discardVoiceRecordingRef.current || event.data.size === 0) return;
+        const totalBytes = voiceChunksRef.current.reduce(
+          (total, chunk) => total + chunk.size,
+          event.data.size,
+        );
+        if (totalBytes > 25 * 1024 * 1024) {
+          discardVoiceRecordingRef.current = true;
+          setAttachmentError("Voice notes must be 25 MB or smaller. Record a shorter note.");
+          stopVoiceNoteRecording();
+          return;
+        }
+        voiceChunksRef.current.push(event.data);
+      };
+      recorder.onerror = () => {
+        discardVoiceRecordingRef.current = true;
+        setAttachmentError("Voice note recording failed. Check microphone access and try again.");
+        if (recorder.state === "recording") recorder.stop();
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        voiceStreamRef.current = null;
+        voiceRecorderRef.current = null;
+        setRecordingVoiceNote(false);
+        setVoiceNoteDuration(0);
+        if (discardVoiceRecordingRef.current) {
+          voiceChunksRef.current = [];
+          return;
+        }
+        const chunks = voiceChunksRef.current;
+        voiceChunksRef.current = [];
+        const blobType =
+          recorder.mimeType.split(";")[0] ||
+          chunks[0]?.type.split(";")[0] ||
+          "audio/webm";
+        const blob = new Blob(chunks, { type: blobType });
+        const extension: Record<string, string> = {
+          "audio/mp4": "m4a",
+          "audio/ogg": "ogg",
+          "audio/webm": "webm",
+        };
+        const fileExtension = extension[blobType];
+        if (!blob.size || !fileExtension) {
+          setAttachmentError("This browser produced an unsupported voice note format.");
+          return;
+        }
+        const file = new File(
+          [blob],
+          `voice-note-${Date.now()}.${fileExtension}`,
+          { type: blobType },
+        );
+        void uploadAttachmentFile(file)
+          .then((attachment) => {
+            setPendingAttachments((current) => [...current, attachment]);
+          })
+          .catch((error: unknown) => {
+            setAttachmentError(
+              error instanceof Error ? error.message : "Voice note upload failed.",
+            );
+          });
+      };
+      recorder.start();
+      setRecordingVoiceNote(true);
+      voiceTimerRef.current = window.setInterval(() => {
+        setVoiceNoteDuration((seconds) => seconds + 1);
+      }, 1000);
+    } catch (error) {
+      voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
+      voiceStreamRef.current = null;
+      setRecordingVoiceNote(false);
+      setAttachmentError(
+        callErrorMessage(error, "voice", "Voice note recording could not start."),
+      );
     }
   }
 
@@ -2753,22 +2893,33 @@ export default function ConnectifyWorkspace({
                       key={message.id}
                     >
                       {message.body && <p>{message.body}</p>}
-                      {message.attachments.map((attachment, index) => (
-                        <a
-                          className={styles.messageAttachment}
-                          key={attachment.id ?? `${attachment.fileName}-${index}`}
-                          href={attachment.downloadUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          download={attachment.fileName}
-                        >
-                          <Paperclip aria-hidden="true" />
-                          <span>
-                            <strong>{attachment.fileName}</strong>
-                            <small>{formatFileSize(attachment.sizeBytes)}</small>
-                          </span>
-                        </a>
-                      ))}
+                      {message.attachments.map((attachment, index) =>
+                        attachment.mimeType.startsWith("audio/") && attachment.downloadUrl ? (
+                          <audio
+                            className={styles.voiceNotePlayer}
+                            key={attachment.id ?? `${attachment.fileName}-${index}`}
+                            src={`${attachment.downloadUrl}?inline=1`}
+                            controls
+                            preload="metadata"
+                            aria-label={`Voice note from ${message.senderId === activeUserId ? "you" : selectedChat.name}`}
+                          />
+                        ) : (
+                          <a
+                            className={styles.messageAttachment}
+                            key={attachment.id ?? `${attachment.fileName}-${index}`}
+                            href={attachment.downloadUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            download={attachment.fileName}
+                          >
+                            <Paperclip aria-hidden="true" />
+                            <span>
+                              <strong>{attachment.fileName}</strong>
+                              <small>{formatFileSize(attachment.sizeBytes)}</small>
+                            </span>
+                          </a>
+                        ),
+                      )}
                       {!message.body && message.attachments.length === 0 && (
                         <p className={styles.deletedMessage}>This message was deleted.</p>
                       )}
@@ -2804,8 +2955,14 @@ export default function ConnectifyWorkspace({
                 type="file"
                 aria-label="Choose an attachment"
                 onChange={(event) => void uploadAttachment(event)}
-                disabled={messagesStatus !== "loaded" || uploadingFile || sending}
+                disabled={messagesStatus !== "loaded" || uploadingFile || sending || recordingVoiceNote}
               />
+              {recordingVoiceNote && (
+                <span className={styles.recordingStatus} role="status">
+                  Recording voice note · {String(Math.floor(voiceNoteDuration / 60)).padStart(2, "0")}:
+                  {String(voiceNoteDuration % 60).padStart(2, "0")} · Stop to attach
+                </span>
+              )}
               {(pendingAttachments.length > 0 || attachmentError || uploadingFile) && (
                 <div className={styles.attachmentQueue} aria-live="polite">
                   {pendingAttachments.map((attachment, index) => (
@@ -2831,7 +2988,7 @@ export default function ConnectifyWorkspace({
                   aria-label="Attach a file"
                   title="Attach a file"
                   onClick={() => attachmentInputRef.current?.click()}
-                  disabled={messagesStatus !== "loaded" || uploadingFile || sending || pendingAttachments.length >= 5}
+                  disabled={messagesStatus !== "loaded" || uploadingFile || sending || recordingVoiceNote || pendingAttachments.length >= 5}
                 >
                   <Paperclip aria-hidden="true" />
                 </button>
@@ -2844,7 +3001,7 @@ export default function ConnectifyWorkspace({
                     placeholder="Type a message"
                     aria-label="Message"
                     maxLength={4000}
-                    disabled={messagesStatus !== "loaded" || sending}
+                    disabled={messagesStatus !== "loaded" || sending || recordingVoiceNote}
                   />
                   <div className={styles.emojiWrap}>
                     <button
@@ -2853,7 +3010,7 @@ export default function ConnectifyWorkspace({
                       aria-label="Choose an emoji"
                       aria-expanded={emojiOpen}
                       onClick={() => setEmojiOpen((open) => !open)}
-                      disabled={messagesStatus !== "loaded" || sending}
+                      disabled={messagesStatus !== "loaded" || sending || recordingVoiceNote}
                     >
                       <Smile aria-hidden="true" />
                     </button>
@@ -2876,6 +3033,24 @@ export default function ConnectifyWorkspace({
                     )}
                   </div>
                 </div>
+                <button
+                  className={`${styles.iconButton} ${recordingVoiceNote ? styles.recordingButton : ""}`}
+                  type="button"
+                  aria-label={recordingVoiceNote ? "Stop voice note recording" : "Record voice note"}
+                  title={recordingVoiceNote ? "Stop and attach voice note" : "Record voice note"}
+                  onClick={() => {
+                    if (recordingVoiceNote) stopVoiceNoteRecording();
+                    else void startVoiceNoteRecording();
+                  }}
+                  disabled={
+                    messagesStatus !== "loaded" ||
+                    uploadingFile ||
+                    sending ||
+                    (!recordingVoiceNote && pendingAttachments.length >= 5)
+                  }
+                >
+                  {recordingVoiceNote ? <Square aria-hidden="true" /> : <Mic aria-hidden="true" />}
+                </button>
               <button
                 className={styles.sendButton}
                 type="submit"
@@ -2884,6 +3059,7 @@ export default function ConnectifyWorkspace({
                   messagesStatus !== "loaded" ||
                   sending ||
                   uploadingFile ||
+                  recordingVoiceNote ||
                   (!draft.trim() && pendingAttachments.length === 0)
                 }
               >

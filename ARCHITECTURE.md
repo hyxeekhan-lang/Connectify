@@ -12,6 +12,13 @@
 
 The web app and realtime service are separate deployables. Vercel hosts the web app; the persistent Socket.IO process runs on a Node.js host such as Render.
 
+## Voice-note flow
+
+1. The chat composer requests microphone access and records audio with the browser's `MediaRecorder`.
+2. Stopping the recording creates a supported WebM, M4A, or Ogg audio file. The existing signed-upload flow stores it as an authenticated Cloudinary asset.
+3. The sender attaches the verified asset to a normal persisted message through the chat API.
+4. Conversation members can play the note using an inline audio player; the attachment route checks conversation membership and issues a short-lived URL without forcing a download.
+
 ## Sign-in and request flow
 
 1. The browser sends same-origin REST requests with its HTTP-only session cookie.

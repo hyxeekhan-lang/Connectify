@@ -143,9 +143,11 @@ export async function verifyUploadedAsset(userId: string, input: UploadedAssetIn
   }
   const allowedExtensions = input.mimeType === "image/jpeg" ? ["jpg", "jpeg"] :
     (MIME_FORMATS[input.mimeType] || "").split(",");
-  const actualMimeType = format === "webm" && input.mimeType === "audio/webm"
-    ? "audio/webm"
-    : FORMAT_MIME_TYPES[format];
+  const actualMimeType =
+    (format === "webm" && input.mimeType === "audio/webm") ||
+    (format === "mp4" && input.mimeType === "audio/mp4")
+      ? input.mimeType
+      : FORMAT_MIME_TYPES[format];
   if (!allowedExtensions.includes(requestedExtension) || actualMimeType !== input.mimeType) {
     throw new Error("FILE_TYPE_NOT_ALLOWED");
   }

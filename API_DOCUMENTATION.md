@@ -29,7 +29,7 @@ All API routes are in `src/app/api`. Authenticated routes use the HTTP-only sess
 | POST | `/api/messages/{messageId}/forward` | Forward a message |
 | POST | `/api/messages/{messageId}/star` | Toggle a personal star |
 
-Message history accepts optional `limit` (1–100) and `before` timestamp query parameters. Sending uses a client-generated UUID `clientId`, `body`, optional `replyToId`, and up to five attachment descriptors. The combined attachment limit is 25 MiB.
+Message history accepts optional `limit` (1–100) and `before` timestamp query parameters. Sending uses a client-generated UUID `clientId`, `body`, optional `replyToId`, and up to five attachment descriptors. The combined attachment limit is 25 MiB. Voice notes are recorded in the chat composer, uploaded as authenticated audio attachments, and played inline for conversation members.
 
 ## Users, groups, and statuses
 
@@ -63,10 +63,38 @@ The `GET /api/status` response includes `kind` (`text`, `image`, or `video`) and
 | POST | `/api/reports` | Submit a report |
 | GET, PATCH | `/api/notifications` | List and mark notifications read |
 
-Voice/video call signaling is handled by the Socket.IO events documented in [SOCKET_EVENTS.md](./SOCKET_EVENTS.md); call audio/video is WebRTC peer-to-peer rather than an API upload.
+Voice/video call signaling is handled by the Socket.IO events documented in [SOCKET_EVENTS.md](./SOCKET_EVENTS.md); call audio/video is WebRTC peer-to-peer rather than an API upload. Start either call type from the direct-chat header or contact details. Calls require microphone permission; video calls also require camera permission.
 
 Realtime delivery is best-effort: message writes remain persisted when the Socket.IO service is unavailable. The API response includes a `realtime` result for message sends.
 
-## Validation status
+## Final QA checklist
 
-Type-check, unit tests, and production builds pass. Status upload and call flows still require integration testing with configured Cloudinary/realtime services and two signed-in accounts.
+QA run: 2026-12-04. **1/14 product checks verified** in production. A checked item means the behavior itself was exercised; a successful build or unit test is not counted as an end-to-end pass. The remaining items need a dedicated test account/provider setup or two signed-in users.
+
+| # | Check | Status | How to verify |
+|---:|---|---|---|
+| 1 | Create a new account | Manual | Register a new email/password account and confirm it opens an authenticated session. |
+| 2 | Login with correct credentials | Manual | Sign out, then log in with the new account credentials. |
+| 3 | Reject an incorrect password | Manual | Attempt login with a wrong password and confirm access is denied without revealing account details. |
+| 4 | Google authentication works | Manual | Complete Google sign-in using an authorized Firebase test account and production domain. |
+| 5 | Forgot password sends an email | Manual | Request a reset for a test inbox and verify receipt and successful one-time reset. |
+| 6 | Logout and session expiry | Manual | Log out, verify protected pages redirect/deny access, then repeat after session expiry. |
+| 7 | Search users | Manual | Search for a second test user by name, username, and email; confirm results can start a direct chat. |
+| 8 | Send and receive messages instantly | Manual | Keep two accounts online and send a message in each direction without refreshing. |
+| 9 | Message history persists after refresh | Manual | Refresh both clients and confirm saved messages and receipts reload. |
+| 10 | Online/offline status updates | Manual | Connect and disconnect a second account and observe presence updates in the first. |
+| 11 | Group chat works | Manual | Create a group with test accounts, exchange messages, and verify membership controls. |
+| 12 | Mobile layout works | Manual | Check chat, navigation, contact details, and composer at narrow mobile viewport sizes. |
+| 13 | Image sharing works | Manual | Configure Cloudinary, upload an image in a chat, and confirm authorized recipients can view it. |
+| 14 | Protected routes reject unauthorized users | Pass | Production GET requests to `/api/auth/me`, `/api/chats`, `/api/status`, and `/api/users/search` without a session each returned HTTP 401. |
+
+### Automated and service checks
+
+- `npm run typecheck`: passed.
+- `npm test`: passed, 12 tests across 3 files.
+- `npm run build`: passed; status-media route included in the production route manifest.
+- Targeted ESLint: no errors; existing non-blocking warnings remain.
+- Production `/api/health`: HTTP 200.
+- Realtime service `/health`: HTTP 200.
+
+These checks do not verify account creation, email delivery, Google provider configuration, realtime message exchange between real accounts, mobile rendering, or Cloudinary uploads. Do not mark the remaining checklist items complete until those manual flows are exercised. For voice/video and photo/video statuses, also test with two signed-in accounts and configured Cloudinary/realtime services; calls may need TURN for restrictive networks.

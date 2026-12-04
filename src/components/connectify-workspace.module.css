@@ -1298,6 +1298,14 @@
   color: var(--green-strong);
 }
 
+.voiceNotePlayer {
+  display: block;
+  width: min(280px, 100%);
+  min-width: 220px;
+  height: 42px;
+  margin: 3px 0;
+}
+
 .composer {
   z-index: 2;
   display: grid;
@@ -1362,6 +1370,21 @@
 .attachmentQueue > span,
 .attachmentQueue .inlineError {
   font-size: 11px;
+}
+
+.recordingStatus {
+  color: #b42332;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.recordingButton {
+  background: #feecef;
+  color: #b42332;
+}
+
+.recordingButton:hover:not(:disabled) {
+  background: #fbd9df;
 }
 
 .srOnly {
@@ -2187,11 +2210,6 @@
   .conversationActions .iconButton svg {
     width: 18px;
     height: 18px;
-  }
-
-  .conversationActions .iconButton:nth-child(1),
-  .conversationActions .iconButton:nth-child(2) {
-    display: none;
   }
 
   .thread {

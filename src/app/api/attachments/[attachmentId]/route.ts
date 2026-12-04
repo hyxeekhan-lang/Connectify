@@ -9,7 +9,7 @@ import { errorMessage, jsonError } from "@/lib/http";
 export const runtime = "nodejs";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ attachmentId: string }> }
 ): Promise<Response> {
   try {
@@ -45,7 +45,16 @@ export async function GET(
       ))
       .limit(1);
     if (!file) return jsonError("Attachment not found.", 404);
-    const url = getPrivateDownloadUrl(file.storageKey, file.resourceType, file.format, file.mimeType);
+    const inlineAudio =
+      new URL(request.url).searchParams.get("inline") === "1" &&
+      file.mimeType.startsWith("audio/");
+    const url = getPrivateDownloadUrl(
+      file.storageKey,
+      file.resourceType,
+      file.format,
+      file.mimeType,
+      !inlineAudio && !file.mimeType.startsWith("image/")
+    );
     return new Response(null, {
       status: 302,
       headers: { Location: url, "Cache-Control": "private, no-store" }

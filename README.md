@@ -31,6 +31,7 @@ Connectify is a WhatsApp-inspired messaging application built with Next.js, Reac
 - Text, photo, and video statuses with privacy choices and 24-hour expiry.
 - Responsive chat workspace with theme preferences.
 - Signed, authenticated Cloudinary uploads and private attachment/status-media access checks.
+- Record and send in-chat voice notes with inline audio playback.
 - Direct one-to-one voice/video calls using WebRTC, with Socket.IO signaling.
 - Socket.IO presence, typing, delivery/read updates, and conversation events.
 - Installable PWA support with a web app manifest and service worker.
