@@ -759,14 +759,135 @@
   outline-offset: 2px;
 }
 
+@media (max-height: 800px) and (min-aspect-ratio: 1 / 1) {
+  .card {
+    min-height: 100dvh;
+  }
+
+  .auth {
+    overflow: hidden;
+    padding: 8px clamp(20px, 4vw, 52px);
+  }
+
+  .panel {
+    width: min(100%, 600px);
+  }
+
+  .logo {
+    width: clamp(62px, 6vw, 76px);
+    height: clamp(58px, 5.7vw, 72px);
+  }
+
+  .panelTitle {
+    margin-top: 4px;
+    font-size: clamp(27px, 2.8vw, 34px);
+  }
+
+  .subtitle {
+    margin-top: 3px;
+    font-size: clamp(14px, 1.45vw, 17px);
+  }
+
+  .tabs {
+    height: 48px;
+    margin-top: 12px;
+  }
+
+  .tab {
+    font-size: 16px;
+  }
+
+  .form {
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .fieldLabel {
+    height: 48px;
+    gap: 12px;
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .fieldLabel > svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .fieldLabel input {
+    font-size: 14px;
+  }
+
+  .options {
+    margin-top: 0;
+    font-size: 12px;
+  }
+
+  .check {
+    gap: 8px;
+  }
+
+  .check input {
+    width: 17px;
+    height: 17px;
+  }
+
+  .submit {
+    min-height: 47px;
+    margin-top: 0;
+    font-size: 16px;
+  }
+
+  .submit svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .divider {
+    margin-top: 7px;
+    font-size: 12px;
+  }
+
+  .google {
+    min-height: 46px;
+    margin-top: 7px;
+    font-size: 15px;
+  }
+
+  .google svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .switch {
+    margin-top: 8px;
+    font-size: 13px;
+  }
+
+  .note {
+    gap: 5px;
+    margin-top: 6px;
+    font-size: 10px;
+  }
+
+  .note svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
 @media (max-height: 700px) and (min-aspect-ratio: 1 / 1) {
   .card {
-    min-height: 600px;
+    min-height: 100dvh;
   }
 
   .hero {
     padding-top: 28px;
     padding-bottom: 28px;
+  }
+
+  .features {
+    gap: 5px;
   }
 
   .preview {
@@ -775,11 +896,11 @@
   }
 
   .auth {
-    align-items: flex-start;
+    align-items: center;
   }
 
   .panel {
-    padding-top: 48px;
+    padding-top: 0;
   }
 }
 
