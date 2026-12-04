@@ -15,6 +15,7 @@ import {
 import { assertSameOrigin, errorMessage, jsonError } from "@/lib/http";
 import { verifyUploadedAsset } from "@/lib/storage";
 import { publishRealtimeEvent } from "@/lib/realtime";
+import { sendMessagePushNotifications } from "@/lib/push-notifications";
 
 export const runtime = "nodejs";
 
@@ -186,6 +187,15 @@ export async function POST(
       }))
     };
     const realtime = await publishRealtimeEvent(conversationId, "message:new", responseMessage);
+    try {
+      await sendMessagePushNotifications({
+        conversationId,
+        senderId: user.id,
+        messageId: message.id
+      });
+    } catch (error) {
+      console.error("Background message notifications could not be dispatched:", errorMessage(error));
+    }
     return Response.json({ message: responseMessage, realtime }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message.includes("same-origin")) return jsonError(error.message, 403);

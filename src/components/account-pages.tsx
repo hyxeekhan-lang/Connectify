@@ -300,6 +300,17 @@ const defaultSettings: SettingsData = {
   readReceipts: true
 };
 
+function decodeApplicationServerKey(key: string): ArrayBuffer {
+  const base64 = key.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+  const decoded = window.atob(padded);
+  const bytes = new Uint8Array(decoded.length);
+  for (let index = 0; index < decoded.length; index += 1) {
+    bytes[index] = decoded.charCodeAt(index);
+  }
+  return bytes.buffer;
+}
+
 export function SettingsPageForm({
   initialSettings,
   initialPrivacy,
@@ -320,12 +331,54 @@ export function SettingsPageForm({
     NotificationPermission | "unsupported"
   >("default");
   const [browserNotificationMessage, setBrowserNotificationMessage] = useState("");
+  const [backgroundNotificationsEnabled, setBackgroundNotificationsEnabled] = useState(false);
+  const [backgroundNotificationsBusy, setBackgroundNotificationsBusy] = useState(false);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Read browser-only permission after hydration.
-    setBrowserNotificationPermission(
-      "Notification" in window ? Notification.permission : "unsupported"
-    );
+    const controller = new AbortController();
+    const permissionFrame = window.requestAnimationFrame(() => {
+      setBrowserNotificationPermission(
+        "Notification" in window &&
+        "serviceWorker" in navigator &&
+        "PushManager" in window
+          ? Notification.permission
+          : "unsupported"
+      );
+    });
+    if (
+      !("Notification" in window) ||
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window)
+    ) {
+      return () => {
+        window.cancelAnimationFrame(permissionFrame);
+        controller.abort();
+      };
+    }
+    void (async () => {
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.getSubscription();
+        if (!subscription || controller.signal.aborted) return;
+        const response = await fetch(
+          `/api/push/subscriptions?endpoint=${encodeURIComponent(subscription.endpoint)}`,
+          { credentials: "same-origin", signal: controller.signal }
+        );
+        if (!response.ok) throw new Error("Background notification status could not be loaded.");
+        const result = await response.json() as { subscribed?: boolean };
+        if (!controller.signal.aborted) {
+          setBackgroundNotificationsEnabled(result.subscribed === true);
+        }
+      } catch (subscriptionError) {
+        if (controller.signal.aborted) return;
+        console.error("Background notification status could not be loaded:", subscriptionError);
+        setBrowserNotificationMessage("Background notification status could not be checked.");
+      }
+    })();
+    return () => {
+      controller.abort();
+      window.cancelAnimationFrame(permissionFrame);
+    };
   }, []);
 
   async function updateSetting<Key extends keyof SettingsData>(
@@ -357,33 +410,104 @@ export function SettingsPageForm({
     }
   }
 
-  async function enableBrowserNotifications() {
+  async function toggleBackgroundNotifications() {
     setError("");
     setBrowserNotificationMessage("");
-    if (!("Notification" in window)) {
+    if (
+      !("Notification" in window) ||
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window)
+    ) {
       setBrowserNotificationPermission("unsupported");
-      setBrowserNotificationMessage("This browser does not support desktop notifications.");
+      setBrowserNotificationMessage("This browser does not support background push notifications.");
       return;
     }
-    if (Notification.permission === "denied") {
-      setBrowserNotificationPermission("denied");
-      setBrowserNotificationMessage("Notifications are blocked by your browser. Allow them in this site's browser settings.");
-      return;
-    }
-
+    setBackgroundNotificationsBusy(true);
     try {
-      const permission = await Notification.requestPermission();
-      setBrowserNotificationPermission(permission);
-      if (permission !== "granted") {
-        setBrowserNotificationMessage("Allow notifications in the browser prompt to receive new-message alerts.");
+      if (backgroundNotificationsEnabled) {
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.getSubscription();
+        if (!subscription) {
+          setBackgroundNotificationsEnabled(false);
+          setBrowserNotificationMessage("This device no longer has a push subscription. Enable alerts again.");
+          return;
+        }
+        const response = await fetch("/api/push/subscriptions", {
+          method: "DELETE",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: subscription.endpoint })
+        });
+        const result = await response.json() as ApiResult;
+        if (!response.ok) throw new Error(result.error || "Background alerts could not be disabled.");
+        setBackgroundNotificationsEnabled(false);
+        await subscription.unsubscribe();
+        setBrowserNotificationMessage("Background alerts are off for this device.");
         return;
       }
-      setBrowserNotificationMessage("Browser permission is enabled for incoming message alerts.");
-      if (!settings.allowNotifications) {
-        await updateSetting("allowNotifications", true);
+
+      if (Notification.permission === "denied") {
+        setBrowserNotificationPermission("denied");
+        setBrowserNotificationMessage("Notifications are blocked by your browser. Allow them in this site's browser settings.");
+        return;
       }
-    } catch {
-      setBrowserNotificationMessage("The browser could not request notification permission. Check this site's browser settings.");
+
+      const configResponse = await fetch("/api/push/config", { credentials: "same-origin" });
+      if (!configResponse.ok) throw new Error("Push notification configuration could not be loaded.");
+      const config = await configResponse.json() as {
+        enabled?: boolean;
+        publicKey?: string | null;
+      };
+      if (!config.enabled || !config.publicKey) {
+        setBrowserNotificationMessage("Background push is not configured on the server yet. Contact the Connectify administrator.");
+        return;
+      }
+
+      const permission = Notification.permission === "granted"
+        ? "granted"
+        : await Notification.requestPermission();
+      setBrowserNotificationPermission(permission);
+      if (permission !== "granted") {
+        setBrowserNotificationMessage("Allow notifications in the browser prompt to receive background alerts.");
+        return;
+      }
+      if (!settings.allowNotifications) {
+        const enabled = await updateSetting("allowNotifications", true);
+        if (!enabled) return;
+      }
+      await navigator.serviceWorker.register("/sw.js");
+      const registration = await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      let createdSubscription = false;
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: decodeApplicationServerKey(config.publicKey)
+        });
+        createdSubscription = true;
+      }
+      const response = await fetch("/api/push/subscriptions", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(subscription)
+      });
+      const result = await response.json() as ApiResult;
+      if (!response.ok) {
+        if (createdSubscription) await subscription.unsubscribe();
+        throw new Error(result.error || "Background notifications could not be enabled.");
+      }
+      setBackgroundNotificationsEnabled(true);
+      setBrowserNotificationMessage("Background alerts are enabled for this device, including while you are signed out.");
+    } catch (notificationError) {
+      console.error("Background notification setup failed:", notificationError);
+      setBrowserNotificationMessage(
+        notificationError instanceof Error
+          ? notificationError.message
+          : "Background notifications could not be enabled."
+      );
+    } finally {
+      setBackgroundNotificationsBusy(false);
     }
   }
 
@@ -424,22 +548,32 @@ export function SettingsPageForm({
         <ToggleSetting title="Groups" detail="Notify me about group activity" value={settings.groupNotifications} disabled={savingKey === "groupNotifications"} onChange={(value) => updateSetting("groupNotifications", value)} />
         <ToggleSetting title="Notification sound" detail="Play a sound for new activity" value={settings.notificationSound} disabled={savingKey === "notificationSound"} onChange={(value) => updateSetting("notificationSound", value)} />
         <p className="auth-phone-note" role="status">
-          {browserNotificationPermission === "granted"
-            ? "Browser permission is enabled. Keep Connectify open in a browser tab for message alerts."
-            : browserNotificationPermission === "denied"
-              ? "Browser notifications are blocked. Change this site's notification permission in your browser settings."
-              : browserNotificationPermission === "unsupported"
-                ? "This browser does not support desktop notifications."
-                : "Enable browser notifications to see alerts when Connectify is open in another tab."}
+          {browserNotificationPermission === "denied"
+            ? "Browser notifications are blocked. Change this site's notification permission in your browser settings."
+            : browserNotificationPermission === "unsupported"
+              ? "This browser does not support background push notifications."
+              : backgroundNotificationsEnabled
+                ? settings.allowNotifications
+                  ? "Background alerts are enabled on this device. They can arrive while Connectify is closed or you are signed out."
+                  : "This device is subscribed, but Connectify notifications are switched off in the setting above."
+                : "Enable background alerts to receive new-message notifications while Connectify is closed or you are signed out. The notification text stays private."}
         </p>
         {browserNotificationMessage && <p className="auth-success" role="status">{browserNotificationMessage}</p>}
         <button
           className="auth-secondary"
           type="button"
-          disabled={browserNotificationPermission === "granted" || browserNotificationPermission === "unsupported"}
-          onClick={() => void enableBrowserNotifications()}
+          disabled={
+            backgroundNotificationsBusy ||
+            browserNotificationPermission === "unsupported" ||
+            (browserNotificationPermission === "denied" && !backgroundNotificationsEnabled)
+          }
+          onClick={() => void toggleBackgroundNotifications()}
         >
-          {browserNotificationPermission === "granted" ? "Browser notifications enabled" : "Enable browser notifications"}
+          {backgroundNotificationsBusy
+            ? "Updating…"
+            : backgroundNotificationsEnabled
+              ? "Turn off background alerts"
+              : "Enable background alerts"}
         </button>
       </section>
       <section className="account-panel">

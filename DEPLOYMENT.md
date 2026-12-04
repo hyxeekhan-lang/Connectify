@@ -19,6 +19,7 @@
 6. Deploy the Next.js app to the selected host and configure all server-only credentials. Configure `NEXT_PUBLIC_REALTIME_URL` as a public HTTPS/WSS Socket.IO URL.
 7. For Google sign-in, enable the Google provider in Firebase Authentication and add the deployed app domain to Firebase's authorized domains. Set the `NEXT_PUBLIC_FIREBASE_*` variables below and redeploy.
 8. For phone OTP, configure all three `TWILIO_*` variables. Without them, accounts can register with an unverified number, but phone lookup and discovery stay disabled until a number is verified.
+9. To enable background message notifications, generate a VAPID key pair with `npx web-push generate-vapid-keys`; store both keys as server-only variables on the web host. Never expose the private key in browser code or commit it.
 
 ## Realtime service
 
@@ -44,5 +45,8 @@ Expose only the Socket.IO port and `/health` endpoint as required; protect `/int
 | `REALTIME_PORT` | Realtime | Listen port (default 3001) |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Web | Private file storage |
 | `SMTP_URL`, `MAIL_FROM` | Web | Password-reset email |
+| `WEB_PUSH_VAPID_PUBLIC_KEY` | Web | Public VAPID key returned to authenticated subscribers |
+| `WEB_PUSH_VAPID_PRIVATE_KEY` | Web | Private VAPID key used to send background notifications; keep secret |
+| `WEB_PUSH_SUBJECT` | Web | Contact URL or mailto address for the push service |
 
 The web app is deployed at `https://connectify-ui-mu.vercel.app`. Firebase Google sign-in requires enabling the Google provider and authorizing the deployed domain. Phone discovery requires Twilio Verify configuration and per-account phone verification. Photo/video statuses and file uploads require Cloudinary credentials; password reset email requires SMTP. One-to-one calls require a healthy realtime service, microphone/camera permission, and HTTPS. The current WebRTC configuration uses STUN only; add TURN for networks where direct connectivity is blocked.

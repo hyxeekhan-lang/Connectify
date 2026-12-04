@@ -316,6 +316,21 @@ export const notifications = connectify.table(
   (table) => [index("notifications_user_created_idx").on(table.userId, table.createdAt)]
 );
 
+export const pushSubscriptions = connectify.table(
+  "push_subscriptions",
+  {
+    endpoint: text("endpoint").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    p256dh: varchar("p256dh", { length: 256 }).notNull(),
+    auth: varchar("auth", { length: 256 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+  },
+  (table) => [index("push_subscriptions_user_idx").on(table.userId)]
+);
+
 export const reports = connectify.table("reports", {
   id: uuid("id").defaultRandom().primaryKey(),
   reporterId: uuid("reporter_id")

@@ -41,7 +41,7 @@ Connectify is a WhatsApp-inspired messaging app built with Next.js, React, TypeS
 - Direct and group conversations with persisted message history.
 - Message delivery/read receipts, reactions, forwarding, editing, deletion, and personal stars through API capabilities.
 - User discovery, contacts, privacy settings, block/report workflows, and notifications.
-- Permission-controlled browser alerts for incoming direct and group messages while Connectify is open in a browser tab.
+- Permission-controlled browser alerts and opt-in Web Push for direct and group messages, including while signed out or when the browser is closed.
 - Exact phone-number discovery for verified users who opt in, with E.164 normalization and deduplicated direct conversations.
 - SMS verification uses Twilio Verify when configured; without provider credentials, phone discovery remains disabled rather than treating numbers as verified.
 - Text, photo, and video statuses with privacy choices and 24-hour expiry.
@@ -50,10 +50,10 @@ Connectify is a WhatsApp-inspired messaging app built with Next.js, React, TypeS
 - Record and send in-chat voice notes with inline audio playback.
 - Direct one-to-one voice/video calls using WebRTC, with permission-aware setup, in-call microphone/camera controls, and Socket.IO signaling.
 - Socket.IO presence, typing, delivery/read updates, and conversation events.
-- Installable PWA support with a web app manifest and service worker.
+- Installable PWA support with a service-worker offline page and cached static assets; private chat responses are never cached.
 - A retained copy of the original static HTML/CSS prototype and assets.
 
-Browser message alerts require notification permission and an open Connectify tab; Web Push after the browser is closed is not implemented. Complete workspace UI for all message-management API actions is also not implemented. Calls require an active realtime service and browser media permissions; the current client uses STUN without a configured TURN relay, so some networks may not connect.
+Background Web Push requires notification permission, an opted-in device subscription, and the VAPID keys configured on the web server. The subscription remains associated with the account after sign-out; notification text is generic for privacy. Offline mode provides a safe fallback page and cached static assets, while sending and syncing messages still requires an internet connection. Complete workspace UI for all message-management API actions is also not implemented. Calls require an active realtime service and browser media permissions; the current client uses STUN without a configured TURN relay, so some networks may not connect.
 
 ## Product previews
 
@@ -187,14 +187,19 @@ Set production values through the hosting provider's environment settings. Keep 
 | `CLOUDINARY_API_SECRET` | Upload/download features | Cloudinary API secret; server-side only |
 | `SMTP_URL` | Password-reset email | SMTP transport connection URL |
 | `MAIL_FROM` | Password-reset email | Verified sender address |
+| `WEB_PUSH_VAPID_PUBLIC_KEY` | Background Web Push | Public VAPID key used when a device subscribes |
+| `WEB_PUSH_VAPID_PRIVATE_KEY` | Background Web Push | Private VAPID key; store only in the web host's secret manager |
+| `WEB_PUSH_SUBJECT` | Background Web Push | Contact URL or mailto address for the push service |
 
 Voice notes, images, files, and photo/video status uploads use Cloudinary. The production web app and realtime service must share the same `DATABASE_URL`, `REALTIME_AUTH_SECRET`, and `REALTIME_SERVER_SECRET` where indicated. `NEXT_PUBLIC_*` values are included in browser-side code; never place private credentials in those variables.
 
 ## Database and migrations
 
-The Drizzle schema currently describes a PostgreSQL schema named `connectify` and includes users, profiles, settings, sessions, conversations, membership, messages, receipts, attachments, groups, contacts, blocks, reports, notifications, and statuses.
+The Drizzle schema currently describes a PostgreSQL schema named `connectify` and includes users, profiles, settings, sessions, conversations, membership, messages, receipts, attachments, groups, contacts, blocks, reports, notifications, push subscriptions, and statuses.
 
 The initial schema migration is applied to the production Neon database. The phone-discovery migration is additive: it adds nullable phone metadata, an empty-allowing unique E.164 index, and an opt-in privacy flag; existing phone records are not backfilled or treated as verified.
+
+Migration `0003_daffy_cyclops` adds the push-subscription table for opted-in devices. Review and apply this additive migration before enabling background notifications in production.
 
 Before creating or applying a migration:
 

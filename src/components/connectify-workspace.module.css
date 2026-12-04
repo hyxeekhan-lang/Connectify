@@ -914,7 +914,7 @@
   border: 3px solid transparent;
   background:
     linear-gradient(var(--surface), var(--surface)) padding-box,
-    conic-gradient(from 25deg, #6d5dfc, #e751a9, #ffae46, #6d5dfc) border-box;
+    conic-gradient(from 25deg, #5b43f5, #9b8cff, #d2c9ff, #5b43f5) border-box;
 }
 
 .statusRingViewed {
@@ -1684,7 +1684,7 @@
   border-radius: 15px 15px 4px 15px;
   background: var(--bubble);
   color: var(--text);
-  box-shadow: 0 2px 6px rgb(30 55 46 / 6%);
+  box-shadow: 0 2px 6px rgb(55 42 130 / 6%);
 }
 
 .messageBubble p {
@@ -1925,7 +1925,7 @@
   place-items: center;
   border: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: 0 16px 38px rgb(38 89 72 / 10%);
+  box-shadow: 0 16px 38px rgb(55 42 130 / 10%);
 }
 
 .artCenter {
@@ -2207,6 +2207,10 @@
   backdrop-filter: blur(6px);
 }
 
+.callOverlay.videoCallOverlay {
+  padding: 0;
+}
+
 .callCard {
   display: grid;
   width: min(980px, 100%);
@@ -2220,6 +2224,20 @@
   box-shadow: 0 24px 80px rgb(0 0 0 / 40%);
   text-align: center;
   overflow: auto;
+}
+
+.callCard.videoCallCard {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #080913;
+  text-align: left;
+  overflow: hidden;
 }
 
 .callCard > small {
@@ -2245,6 +2263,14 @@
   background: #15172f;
 }
 
+.remoteAudio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .remoteVideo,
 .localVideo {
   width: 100%;
@@ -2255,6 +2281,41 @@
 .remoteVideo {
   position: absolute;
   inset: 0;
+}
+
+.videoCallCard .callVideos {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  min-height: 0;
+  border-radius: 0;
+}
+
+.videoCallCard .remoteVideo {
+  object-fit: contain;
+}
+
+.videoCallCard > strong,
+.videoCallCard > small,
+.videoCallCard > .callStatus {
+  position: absolute;
+  z-index: 2;
+  left: max(24px, env(safe-area-inset-left));
+  margin: 0;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 55%);
+}
+
+.videoCallCard > strong {
+  top: max(24px, env(safe-area-inset-top));
+  font-size: 16px;
+}
+
+.videoCallCard > small {
+  top: max(50px, calc(env(safe-area-inset-top) + 26px));
+}
+
+.videoCallCard > .callStatus {
+  top: max(72px, calc(env(safe-area-inset-top) + 48px));
 }
 
 .callPlaybackPrompt {
@@ -2312,6 +2373,15 @@
   border-radius: 12px;
 }
 
+.videoCallCard .localVideo {
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(112px, calc(env(safe-area-inset-bottom) + 92px));
+  width: min(220px, 26vw);
+  height: min(160px, 25vh);
+  object-fit: cover;
+  box-shadow: 0 8px 26px rgb(0 0 0 / 38%);
+}
+
 .callActions {
   display: flex;
   flex-wrap: wrap;
@@ -2319,6 +2389,22 @@
   justify-content: center;
   gap: 10px;
   margin-top: 3px;
+}
+
+.videoCallCard .callActions {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 0;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 10px 14px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 24px;
+  background: rgb(16 18 38 / 86%);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 30%);
+  backdrop-filter: blur(14px);
 }
 
 .callControl {
@@ -2329,7 +2415,7 @@
   align-content: center;
   gap: 5px;
   border-radius: 14px;
-  background: #25343c;
+  background: #292845;
   color: #f5f8fa;
   cursor: pointer;
   font-size: 10px;
@@ -2341,7 +2427,7 @@
 }
 
 .callControl:hover {
-  background: #33464f;
+  background: #3a385b;
 }
 
 .callControlDisabled {
@@ -2529,7 +2615,7 @@
     right: 0;
     bottom: 0;
     width: min(330px, 42vw);
-    box-shadow: -15px 0 38px rgb(20 43 40 / 16%);
+    box-shadow: -15px 0 38px rgb(55 42 130 / 16%);
   }
 }
 
@@ -2817,7 +2903,7 @@
     padding-right: 24px;
     padding-left: 24px;
     border-left: 0;
-    box-shadow: -15px 0 40px rgb(20 43 40 / 22%);
+    box-shadow: -15px 0 40px rgb(55 42 130 / 22%);
   }
 
   .contactAvatar {

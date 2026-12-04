@@ -109,6 +109,7 @@ export default function PwaInstallPrompt({
         className="pwa-install-action"
         type="button"
         aria-label="Install Connectify"
+        title="Install Connectify"
         onClick={() => void installApp()}
         aria-expanded={showInstructions}
       >

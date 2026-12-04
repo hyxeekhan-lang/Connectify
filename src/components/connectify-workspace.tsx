@@ -447,6 +447,7 @@ export default function ConnectifyWorkspace({
   const callStartingRef = useRef(false);
   const callAnswerTimeoutRef = useRef<number | null>(null);
   const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const userSearchInputRef = useRef<HTMLInputElement>(null);
@@ -461,6 +462,7 @@ export default function ConnectifyWorkspace({
     if (remoteVideoRef.current && remoteStreamRef.current) {
       remoteVideoRef.current.srcObject = remoteStreamRef.current;
       void remoteVideoRef.current.play()
+        .then(() => remoteAudioRef.current?.play())
         .then(() => setRemotePlaybackBlocked(false))
         .catch(() => setRemotePlaybackBlocked(true));
     }
@@ -2255,9 +2257,16 @@ export default function ConnectifyWorkspace({
           remoteStream.addTrack(event.track);
         }
         remoteStreamRef.current = remoteStream;
+        if (remoteAudioRef.current) {
+          remoteAudioRef.current.srcObject = remoteStream;
+          void remoteAudioRef.current.play()
+            .then(() => setRemotePlaybackBlocked(false))
+            .catch(() => setRemotePlaybackBlocked(true));
+        }
         if (remoteVideoRef.current) {
           remoteVideoRef.current.srcObject = remoteStream;
           void remoteVideoRef.current.play()
+            .then(() => remoteAudioRef.current?.play())
             .then(() => setRemotePlaybackBlocked(false))
             .catch(() => setRemotePlaybackBlocked(true));
         }
@@ -2494,6 +2503,7 @@ export default function ConnectifyWorkspace({
       pendingIceCandidatesRef.current = [];
       if (localVideoRef.current) localVideoRef.current.srcObject = null;
       if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+      if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
       setActiveCall(null);
       setIncomingCall(null);
       setRemotePlaybackBlocked(false);
@@ -4196,17 +4206,35 @@ export default function ConnectifyWorkspace({
         </div>
       )}
       {(incomingCall || activeCall) && (
-        <div className={styles.callOverlay} role="dialog" aria-modal="true" aria-label="Call">
-          <div className={styles.callCard}>
+        <div
+          className={`${styles.callOverlay} ${
+            activeCall?.kind === "video" ? styles.videoCallOverlay : ""
+          }`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Call"
+        >
+          <div
+            className={`${styles.callCard} ${
+              activeCall?.kind === "video" ? styles.videoCallCard : ""
+            }`}
+          >
             <div
               className={`${styles.callVideos} ${
                 callKind === "voice" ? styles.audioCallView : ""
               }`}
             >
+              <audio
+                ref={remoteAudioRef}
+                className={styles.remoteAudio}
+                autoPlay
+                aria-label="Call audio"
+              />
               <video
                 ref={remoteVideoRef}
                 className={callKind === "voice" ? styles.audioOnlyVideo : styles.remoteVideo}
                 autoPlay
+                muted
                 playsInline
               />
               {callKind === "voice" ? (
@@ -4228,11 +4256,12 @@ export default function ConnectifyWorkspace({
                   className={styles.callPlaybackPrompt}
                   type="button"
                   onClick={() => {
-                    if (remoteVideoRef.current) {
-                      void remoteVideoRef.current.play()
-                        .then(() => setRemotePlaybackBlocked(false))
-                        .catch(() => setRemotePlaybackBlocked(true));
-                    }
+                    void Promise.all([
+                      remoteVideoRef.current?.play(),
+                      remoteAudioRef.current?.play(),
+                    ])
+                      .then(() => setRemotePlaybackBlocked(false))
+                      .catch(() => setRemotePlaybackBlocked(true));
                   }}
                 >
                   Tap to play call audio/video
