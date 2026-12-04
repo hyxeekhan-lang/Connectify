@@ -445,6 +445,7 @@ export default function ConnectifyWorkspace({
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const currentCallIdRef = useRef<string | null>(null);
   const callStartingRef = useRef(false);
+  const callAnswerTimeoutRef = useRef<number | null>(null);
   const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
@@ -494,6 +495,9 @@ export default function ConnectifyWorkspace({
 
   useEffect(() => () => {
     discardVoiceRecordingRef.current = true;
+    if (callAnswerTimeoutRef.current !== null) {
+      window.clearTimeout(callAnswerTimeoutRef.current);
+    }
     if (voiceTimerRef.current !== null) {
       window.clearInterval(voiceTimerRef.current);
     }
@@ -2230,6 +2234,14 @@ export default function ConnectifyWorkspace({
       peer.onconnectionstatechange = () => {
         if (peerConnectionRef.current !== peer) return;
         setCallConnectionState(peer.connectionState);
+        if (
+          (peer.connectionState === "connected" ||
+            peer.connectionState === "failed") &&
+          callAnswerTimeoutRef.current !== null
+        ) {
+          window.clearTimeout(callAnswerTimeoutRef.current);
+          callAnswerTimeoutRef.current = null;
+        }
         if (peer.connectionState === "failed") {
           setCallError(
             "The call could not connect. Check both devices and network access; some networks require a TURN relay.",
@@ -2255,7 +2267,22 @@ export default function ConnectifyWorkspace({
     }
 
     async function startCall(kind: "voice" | "video") {
-      if (!selectedChat || selectedChat.isGroup || activeCall || incomingCall || callStartingRef.current) return;
+      if (!selectedChat) {
+        setCallError("Open a conversation before starting a call.");
+        return;
+      }
+      if (selectedChat.isGroup) {
+        setCallError("Voice and video calls are only available in direct conversations.");
+        return;
+      }
+      if (activeCall || incomingCall) {
+        setCallError("End the current call before starting another.");
+        return;
+      }
+      if (callStartingRef.current) {
+        setCallError("Call setup is already in progress.");
+        return;
+      }
       const socket = realtimeSocketRef.current;
       if (!socket?.connected) {
         setCallError("Live calling is unavailable while the connection is reconnecting.");
@@ -2307,12 +2334,46 @@ export default function ConnectifyWorkspace({
         if (!socket.connected) {
           throw new Error("The live connection was lost. Reconnect and try again.");
         }
-        socket.emit("call:offer", {
-          conversationId: selectedChat.id,
-          callId,
-          kind,
-          sdp: offer.sdp
+        const acknowledgement = await new Promise<{
+          ok: boolean;
+          error?: string;
+        }>((resolve, reject) => {
+          const timeout = window.setTimeout(() => {
+            reject(new Error("The call request timed out. Check the live connection and try again."));
+          }, 8000);
+          socket.emit(
+            "call:offer",
+            {
+              conversationId: selectedChat.id,
+              callId,
+              kind,
+              sdp: offer.sdp
+            },
+            (result: { ok: boolean; error?: string }) => {
+              window.clearTimeout(timeout);
+              resolve(result);
+            },
+          );
         });
+        if (!acknowledgement.ok) {
+          throw new Error(
+            acknowledgement.error || "The call could not be delivered.",
+          );
+        }
+        if (peer.connectionState !== "connected") {
+          callAnswerTimeoutRef.current = window.setTimeout(() => {
+            if (currentCallIdRef.current !== callId) return;
+            socket.emit("call:end", {
+              conversationId: selectedChat.id,
+              callId,
+              kind
+            });
+            endCall(false);
+            setCallError(
+              "No answer or media connection yet. Make sure the other person accepts the call; some networks require TURN.",
+            );
+          }, 45_000);
+        }
       } catch (error) {
         endCall(false);
         setCallError(callErrorMessage(error, kind, "The call could not start."));
@@ -2413,6 +2474,10 @@ export default function ConnectifyWorkspace({
 
     function endCall(sendSignal = true) {
       const call = activeCall ?? incomingCall;
+      if (callAnswerTimeoutRef.current !== null) {
+        window.clearTimeout(callAnswerTimeoutRef.current);
+        callAnswerTimeoutRef.current = null;
+      }
       if (sendSignal && call) {
         realtimeSocketRef.current?.emit("call:end", {
           conversationId: call.conversationId,
@@ -2480,7 +2545,9 @@ export default function ConnectifyWorkspace({
         ? "Connection failed"
         : callConnectionState === "disconnected"
           ? "Connection interrupted"
-          : "Connecting…";
+          : activeCall && !activeCall.incoming
+            ? "Calling…"
+            : "Connecting…";
   const navItems = [
     { key: "chats" as const, label: "Chats", icon: MessageCircle },
     { key: "updates" as const, label: "Status", icon: CircleDashed },
@@ -3135,6 +3202,11 @@ export default function ConnectifyWorkspace({
               )}
               {callError && !activeCall && !incomingCall && (
                 <p className={styles.dialogError} role="alert">{callError}</p>
+              )}
+              {callStarting && !activeCall && !incomingCall && (
+                <p className={styles.typingNotice} role="status">
+                  Starting call and waiting for microphone access…
+                </p>
               )}
               {typingUserId && (
                 <p className={styles.typingNotice} role="status">

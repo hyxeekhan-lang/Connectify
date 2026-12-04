@@ -12,7 +12,7 @@ The browser obtains a short-lived token from `GET /api/realtime-token` and conne
 | `message:send` | `{ conversationId, clientId, body }` | Persist and broadcast a text message |
 | `typing:start` / `typing:stop` | `{ conversationId }` | Broadcast a short-lived typing indicator to other members |
 | `message:read` | `{ conversationId }` | Mark pending messages read, respecting read-receipt preferences |
-| `call:offer` | `{ conversationId, callId, kind, sdp }` | Start a direct voice/video call; checks membership and recipient incoming-call preference |
+| `call:offer` | `{ conversationId, callId, kind, sdp }` | Start a direct voice/video call; acknowledges whether an eligible recipient session received the offer |
 | `call:answer` | `{ conversationId, callId, kind, sdp }` | Return the callee's WebRTC session description |
 | `call:ice` | `{ conversationId, callId, kind, candidate }` | Relay an ICE candidate for the current call |
 | `call:end` | `{ conversationId, callId, kind }` | End or decline the current call |
@@ -23,7 +23,7 @@ The workspace currently sends messages through REST; the socket text-send event 
 
 `presence:update`, `message:new`, `message:edited`, `message:deleted`, `message:delivered`, `message:read`, `reaction:update`, `message:starred`, `conversation:settings`, `notification:new`, `status:new`, `typing:start`, `typing:stop`, and the call signaling events `call:offer`, `call:answer`, `call:ice`, and `call:end`.
 
-Call events are accepted only from authenticated conversation members. Incoming-call preferences are checked before offers are delivered; a caller is told when the recipient is not accepting calls. The client buffers ICE candidates until the remote description is installed.
+Call events are accepted only from authenticated conversation members; the recipient does not need to have the conversation open. Incoming-call preferences are checked before offers are delivered, and the caller receives an explicit failure if no eligible recipient session is online. The client buffers ICE candidates until the remote description is installed.
 
 Calls currently support direct conversations only. WebRTC audio/video flows between the two browsers; Socket.IO transports signaling only. The client is configured with STUN but no TURN relay, so some NAT/firewall combinations can prevent connection. The workspace consumes message, typing, receipt, conversation-settings, and call events.
 

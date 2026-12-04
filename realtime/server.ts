@@ -25,7 +25,7 @@ type ClientToServerEvents = {
   "typing:start": (input: unknown) => void;
   "typing:stop": (input: unknown) => void;
   "message:read": (input: unknown, acknowledge?: Acknowledge) => void;
-  "call:offer": (input: unknown) => void;
+  "call:offer": (input: unknown, acknowledge?: Acknowledge) => void;
   "call:answer": (input: unknown) => void;
   "call:ice": (input: unknown) => void;
   "call:end": (input: unknown) => void;
@@ -387,40 +387,53 @@ io.on("connection", async (socket) => {
     });
   }
 
-  for (const event of ["call:offer", "call:answer", "call:ice", "call:end"] as const) {
+  client.on("call:offer", async (input: unknown, acknowledge?: Acknowledge) => {
+    if (!(await consumeEvent(client))) {
+      return acknowledge?.({ ok: false, error: "Session expired or rate limit exceeded." });
+    }
+    const payload = callSchema.safeParse(input);
+    if (!payload.success) {
+      return acknowledge?.({ ok: false, error: "The call request was invalid." });
+    }
+    if (!(await getActiveMembership(client.data.userId, payload.data.conversationId))) {
+      return acknowledge?.({ ok: false, error: "You no longer have access to this conversation." });
+    }
+
+    const members = await activeMembers(payload.data.conversationId);
+    let delivered = false;
+    for (const memberId of members) {
+      if (memberId === client.data.userId) continue;
+      const recipientSockets = await io.in(`user:${memberId}`).fetchSockets();
+      const [setting] = await getDatabase().select({ allowIncomingCalls: userSettings.allowIncomingCalls })
+        .from(userSettings).where(eq(userSettings.userId, memberId)).limit(1);
+      if (recipientSockets.length === 0 || setting?.allowIncomingCalls === false) continue;
+      io.to(`user:${memberId}`).emit("call:offer", {
+        ...payload.data,
+        callerId: client.data.userId
+      });
+      delivered = true;
+    }
+
+    acknowledge?.({
+      ok: delivered,
+      error: delivered
+        ? undefined
+        : "The other person must be signed in and have incoming calls enabled."
+    });
+  });
+
+  for (const event of ["call:answer", "call:ice", "call:end"] as const) {
     client.on(event, async (input: unknown) => {
       if (!(await consumeEvent(client))) return;
       const payload = callSchema.safeParse(input);
-      if (!payload.success || !client.data.allowedConversations.has(payload.data.conversationId)) return;
+      if (!payload.success) return;
       if (!(await getActiveMembership(client.data.userId, payload.data.conversationId))) {
-        client.data.allowedConversations.delete(payload.data.conversationId);
         return;
       }
-      if (event === "call:offer") {
-        const members = await activeMembers(payload.data.conversationId);
-        for (const memberId of members) {
-          if (memberId === client.data.userId) continue;
-          const recipientSockets = await io.in(`user:${memberId}`).fetchSockets();
-          const [setting] = await getDatabase().select({ allowIncomingCalls: userSettings.allowIncomingCalls })
-            .from(userSettings).where(eq(userSettings.userId, memberId)).limit(1);
-          if (recipientSockets.length === 0 || setting?.allowIncomingCalls === false) {
-            io.to(`user:${client.data.userId}`).emit("call:end", {
-              ...payload.data,
-              reason: "unavailable"
-            });
-            continue;
-          }
-          io.to(`user:${memberId}`).emit(event, {
-            ...payload.data,
-            callerId: client.data.userId
-          });
-        }
-      } else {
-        await emitToMembers(payload.data.conversationId, event, {
-          ...payload.data,
-          callerId: client.data.userId
-        }, client.data.userId);
-      }
+      await emitToMembers(payload.data.conversationId, event, {
+        ...payload.data,
+        callerId: client.data.userId
+      }, client.data.userId);
     });
   }
 
