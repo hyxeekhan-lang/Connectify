@@ -60,7 +60,7 @@ export async function POST(request: Request): Promise<Response> {
       .limit(1);
 
     if (!user) {
-      return jsonError("Create an account with your phone number before using Google sign-in.", 409);
+      return jsonError("Create an account with your email address before using Google sign-in.", 409);
     }
 
     await createSession(user.id);

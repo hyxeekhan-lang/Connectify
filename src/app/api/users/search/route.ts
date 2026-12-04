@@ -11,7 +11,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const user = await getCurrentUser();
     if (!user) return jsonError("Authentication required.", 401);
-    const parsed = z.string().trim().min(2).max(64).safeParse(new URL(request.url).searchParams.get("q") || "");
+    const parsed = z.string().trim().min(2).max(320).safeParse(new URL(request.url).searchParams.get("q") || "");
     if (!parsed.success) return jsonError("Enter at least 2 characters to search.", 400);
     const term = `%${parsed.data.replace(/[\\%_]/g, "\\$&")}%`;
 
@@ -36,7 +36,11 @@ export async function GET(request: Request): Promise<Response> {
       .leftJoin(userProfiles, eq(userProfiles.userId, users.id))
       .where(and(
         ne(users.id, user.id),
-        or(ilike(users.fullName, term), ilike(users.username, term))
+        or(
+          ilike(users.fullName, term),
+          ilike(users.username, term),
+          eq(users.email, parsed.data.toLowerCase())
+        )
       ))
       .limit(20);
     const excluded = new Set((await blocks).map((entry) =>

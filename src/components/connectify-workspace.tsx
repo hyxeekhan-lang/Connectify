@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   CheckCheck,
   ChevronDown,
+  ImagePlus,
   Info,
   LogIn,
   LogOut,
@@ -27,8 +28,8 @@ import {
 } from "lucide-react";
 import { io, type Socket } from "socket.io-client";
 import Link from "next/link";
-import { phoneCountryOptions } from "@/lib/phone";
 import { mergeMessagesById } from "@/lib/chat-message-utils";
+import PwaInstallPrompt from "@/components/pwa-install-prompt";
 import {
   type FormEvent,
   type ChangeEvent,
@@ -82,21 +83,15 @@ type UserSearchResult = {
   about: string;
 };
 
-type PhoneSearchResult = {
-  id: string;
-  fullName: string;
-  username: string;
-  photoUrl: string | null;
-  isOnline: boolean;
-};
-
 type StatusSummary = {
   id: string;
   userId: string;
   fullName: string;
   username: string;
   photoUrl: string | null;
-  text: string;
+  kind: "text" | "image" | "video";
+  text: string | null;
+  mediaUrl: string | null;
   visibility: "everyone" | "contacts" | "nobody";
   expiresAt: string;
   createdAt: string;
@@ -230,23 +225,27 @@ function parseUser(value: unknown): UserSearchResult | null {
   };
 }
 
-function parsePhoneSearchResult(value: unknown): PhoneSearchResult | null {
-  if (
-    !isRecord(value) ||
-    typeof value.id !== "string" ||
-    typeof value.fullName !== "string" ||
-    typeof value.username !== "string" ||
-    typeof value.isOnline !== "boolean"
-  ) {
-    return null;
+function callErrorMessage(error: unknown, kind: "voice" | "video", fallback: string): string {
+  const devices = kind === "video" ? "microphone and camera" : "microphone";
+  if (error instanceof DOMException) {
+    if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
+      return `Allow access to your ${devices} in browser settings, then try again.`;
+    }
+    if (error.name === "NotFoundError") {
+      return kind === "video"
+        ? "No microphone or camera is available on this device."
+        : "No microphone is available on this device.";
+    }
+    if (error.name === "NotReadableError") {
+      return kind === "video"
+        ? "Your microphone or camera is being used by another app."
+        : "Your microphone is being used by another app.";
+    }
+    if (error.name === "SecurityError") {
+      return "Calls require a secure HTTPS connection.";
+    }
   }
-  return {
-    id: value.id,
-    fullName: value.fullName,
-    username: value.username,
-    photoUrl: typeof value.photoUrl === "string" ? value.photoUrl : null,
-    isOnline: value.isOnline,
-  };
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 function parseStatus(value: unknown): StatusSummary | null {
@@ -256,10 +255,12 @@ function parseStatus(value: unknown): StatusSummary | null {
     typeof value.userId !== "string" ||
     typeof value.fullName !== "string" ||
     typeof value.username !== "string" ||
-    typeof value.text !== "string" ||
+    (typeof value.text !== "string" && value.text !== null) ||
     typeof value.expiresAt !== "string" ||
     typeof value.createdAt !== "string"
   ) return null;
+  const kind =
+    value.kind === "image" || value.kind === "video" ? value.kind : "text";
   const visibility =
     value.visibility === "everyone" || value.visibility === "nobody"
       ? value.visibility
@@ -270,7 +271,9 @@ function parseStatus(value: unknown): StatusSummary | null {
     fullName: value.fullName,
     username: value.username,
     photoUrl: typeof value.photoUrl === "string" ? value.photoUrl : null,
-    text: value.text,
+    kind,
+    text: typeof value.text === "string" ? value.text : null,
+    mediaUrl: typeof value.mediaUrl === "string" ? value.mediaUrl : null,
     visibility,
     expiresAt: value.expiresAt,
     createdAt: value.createdAt,
@@ -329,6 +332,8 @@ export default function ConnectifyWorkspace({
   const [statusesStatus, setStatusesStatus] = useState<RequestState>("idle");
   const [statusesError, setStatusesError] = useState("");
   const [statusDraft, setStatusDraft] = useState("");
+  const [statusMedia, setStatusMedia] = useState<File | null>(null);
+  const [activeStatus, setActiveStatus] = useState<StatusSummary | null>(null);
   const [statusVisibility, setStatusVisibility] = useState<
     "everyone" | "contacts" | "nobody"
   >("contacts");
@@ -372,13 +377,6 @@ export default function ConnectifyWorkspace({
   const [usersStatus, setUsersStatus] = useState<RequestState>("idle");
   const [usersError, setUsersError] = useState("");
   const [userSearchReloadKey, setUserSearchReloadKey] = useState(0);
-  const [phoneCountryCode, setPhoneCountryCode] = useState("PK");
-  const [phoneNumber, setPhoneNumber] = useState("");
-  const [phoneSearchResult, setPhoneSearchResult] =
-    useState<PhoneSearchResult | null>(null);
-  const [phoneSearchStatus, setPhoneSearchStatus] =
-    useState<RequestState>("idle");
-  const [phoneSearchError, setPhoneSearchError] = useState("");
   const [creatingChatFor, setCreatingChatFor] = useState<string | null>(null);
   const [createChatError, setCreateChatError] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -413,12 +411,14 @@ export default function ConnectifyWorkspace({
   const [callError, setCallError] = useState("");
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const currentCallIdRef = useRef<string | null>(null);
+  const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const userSearchInputRef = useRef<HTMLInputElement>(null);
-  const phoneSearchInputRef = useRef<HTMLInputElement>(null);
   const messageInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const statusMediaInputRef = useRef<HTMLInputElement>(null);
   const realtimeSocketRef = useRef<Socket | null>(null);
   const joinedConversationsRef = useRef(new Set<string>());
   const messagesLoadingRef = useRef(new Set<string>());
@@ -591,6 +591,14 @@ export default function ConnectifyWorkspace({
     void fetchChats(controller.signal);
     return () => controller.abort();
   }, [fetchChats]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Load status data for the chat story strip.
+    void fetchStatuses(controller.signal);
+    return () => controller.abort();
+  }, [fetchStatuses, isAuthenticated]);
 
   useEffect(() => {
     if (section !== "updates") return;
@@ -781,15 +789,19 @@ export default function ConnectifyWorkspace({
             typeof input.callId !== "string" ||
             typeof input.conversationId !== "string" ||
             (input.kind !== "voice" && input.kind !== "video") ||
-            typeof input.callerId !== "string"
+            typeof input.callerId !== "string" ||
+            typeof input.sdp !== "string" ||
+            currentCallIdRef.current !== null
           ) return;
+          currentCallIdRef.current = input.callId;
+          pendingIceCandidatesRef.current = [];
           setCallError("");
           setIncomingCall({
             callId: input.callId,
             conversationId: input.conversationId,
             callerId: input.callerId,
             kind: input.kind,
-            sdp: typeof input.sdp === "string" ? input.sdp : undefined
+            sdp: input.sdp
           });
         });
         socket.on("call:answer", async (input: unknown) => {
@@ -797,13 +809,16 @@ export default function ConnectifyWorkspace({
             !isRecord(input) ||
             typeof input.sdp !== "string" ||
             typeof input.callId !== "string" ||
-            peerConnectionRef.current?.signalingState !== "have-local-offer"
+            input.callId !== currentCallIdRef.current
           ) return;
+          const peer = peerConnectionRef.current;
+          if (!peer || peer.signalingState !== "have-local-offer") return;
           try {
-            await peerConnectionRef.current.setRemoteDescription({
+            await peer.setRemoteDescription({
               type: "answer",
               sdp: input.sdp
             });
+            await flushPendingIceCandidates(peer);
           } catch (error) {
             setCallError(error instanceof Error ? error.message : "The call could not connect.");
           }
@@ -811,21 +826,45 @@ export default function ConnectifyWorkspace({
         socket.on("call:ice", async (input: unknown) => {
           if (
             !isRecord(input) ||
+            typeof input.callId !== "string" ||
+            input.callId !== currentCallIdRef.current ||
             !isRecord(input.candidate) ||
-            typeof input.candidate.candidate !== "string" ||
-            !peerConnectionRef.current
+            typeof input.candidate.candidate !== "string"
           ) return;
+          const candidate: RTCIceCandidateInit = {
+            candidate: input.candidate.candidate,
+            sdpMid: typeof input.candidate.sdpMid === "string" ? input.candidate.sdpMid : undefined,
+            sdpMLineIndex:
+              typeof input.candidate.sdpMLineIndex === "number"
+                ? input.candidate.sdpMLineIndex
+                : undefined,
+            usernameFragment:
+              typeof input.candidate.usernameFragment === "string"
+                ? input.candidate.usernameFragment
+                : undefined
+          };
+          const peer = peerConnectionRef.current;
+          if (!peer?.remoteDescription) {
+            pendingIceCandidatesRef.current.push(candidate);
+            return;
+          }
           try {
-            await peerConnectionRef.current.addIceCandidate(
-              input.candidate as unknown as RTCIceCandidateInit
-            );
-          } catch {
-            // Ignore stale ICE candidates after a call has ended.
+            await peer.addIceCandidate(candidate);
+          } catch (error) {
+            setCallError(error instanceof Error ? error.message : "The call network connection failed.");
           }
         });
         socket.on("call:end", (input: unknown) => {
-          if (!isRecord(input) || typeof input.callId !== "string") return;
+          if (
+            !isRecord(input) ||
+            typeof input.callId !== "string" ||
+            input.callId !== currentCallIdRef.current
+          ) return;
+          const unavailable = input.reason === "unavailable";
           endCall(false);
+          if (unavailable) {
+            setCallError("This contact is not accepting calls right now.");
+          }
         });
       } catch {
         if (!controller.signal.aborted) setRealtimeStatus("unavailable");
@@ -1080,11 +1119,7 @@ export default function ConnectifyWorkspace({
 
   useEffect(() => {
     if (!newChatOpen) return;
-    if (newChatMode === "direct") {
-      phoneSearchInputRef.current?.focus();
-    } else {
-      userSearchInputRef.current?.focus();
-    }
+    userSearchInputRef.current?.focus();
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") setNewChatOpen(false);
     };
@@ -1095,7 +1130,6 @@ export default function ConnectifyWorkspace({
   useEffect(() => {
     if (
       !newChatOpen ||
-      newChatMode === "direct" ||
       !isAuthenticated ||
       userQuery.trim().length < 2
     ) {
@@ -1321,23 +1355,101 @@ export default function ConnectifyWorkspace({
     }
   }
 
+  function chooseStatusMedia(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0] ?? null;
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (file.size < 1 || file.size > 25 * 1024 * 1024) {
+      setStatusesError("Status photos and videos must be 25 MB or smaller.");
+      return;
+    }
+    if (!/^(image\/(avif|gif|jpeg|png|webp)|video\/(mp4|quicktime|webm))$/.test(file.type)) {
+      setStatusesError("Choose a JPG, PNG, GIF, WebP, AVIF, MP4, MOV, or WebM file.");
+      return;
+    }
+    setStatusesError("");
+    setStatusMedia(file);
+  }
+
+  async function uploadStatusMedia(file: File): Promise<PendingAttachment> {
+    const signatureResponse = await fetch("/api/uploads/signature", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mimeType: file.type,
+        sizeBytes: file.size,
+        fileName: file.name,
+      }),
+    });
+    if (!signatureResponse.ok) {
+      throw new Error(
+        await responseError(signatureResponse, "Status media upload could not be prepared."),
+      );
+    }
+    const signature: unknown = await signatureResponse.json();
+    if (
+      !isRecord(signature) ||
+      typeof signature.uploadUrl !== "string" ||
+      typeof signature.publicId !== "string" ||
+      typeof signature.apiKey !== "string" ||
+      typeof signature.timestamp !== "number" ||
+      typeof signature.signature !== "string" ||
+      typeof signature.allowedFormats !== "string"
+    ) {
+      throw new Error("The upload response had an unexpected format.");
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("api_key", signature.apiKey);
+    formData.append("timestamp", String(signature.timestamp));
+    formData.append("folder", String(signature.folder ?? ""));
+    formData.append("public_id", signature.publicId.split("/").pop() ?? "");
+    formData.append("type", String(signature.type ?? "authenticated"));
+    formData.append("allowed_formats", signature.allowedFormats);
+    formData.append("context", `owner_id=${activeUserId}`);
+    formData.append("signature", signature.signature);
+    const uploadResponse = await fetch(signature.uploadUrl, {
+      method: "POST",
+      body: formData,
+    });
+    if (!uploadResponse.ok) {
+      throw new Error(await responseError(uploadResponse, "Status media upload failed."));
+    }
+    const uploaded: unknown = await uploadResponse.json();
+    if (!isRecord(uploaded) || uploaded.public_id !== signature.publicId) {
+      throw new Error("The uploaded status media could not be verified.");
+    }
+    return {
+      publicId: signature.publicId,
+      fileName: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+    };
+  }
+
   async function submitStatus(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = statusDraft.trim();
-    if (!text || statusSubmitting) return;
+    if ((!text && !statusMedia) || statusSubmitting) return;
     setStatusSubmitting(true);
     setStatusesError("");
     try {
+      const media = statusMedia
+        ? await uploadStatusMedia(statusMedia)
+        : undefined;
       const response = await fetch("/api/status", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, visibility: statusVisibility }),
+        body: JSON.stringify({ text, media, visibility: statusVisibility }),
       });
       if (!response.ok) {
         throw new Error(await responseError(response, "Status could not be created."));
       }
       setStatusDraft("");
+      setStatusMedia(null);
       await fetchStatuses();
     } catch (error) {
       setStatusesError(
@@ -1401,11 +1513,6 @@ export default function ConnectifyWorkspace({
     setUserQuery("");
     setUsers([]);
     setCreateChatError("");
-    setPhoneCountryCode("PK");
-    setPhoneNumber("");
-    setPhoneSearchResult(null);
-    setPhoneSearchStatus("idle");
-    setPhoneSearchError("");
     setNewChatOpen(true);
   }
 
@@ -1417,14 +1524,6 @@ export default function ConnectifyWorkspace({
     setNewChatOpen(true);
   }
 
-  function clearPhoneSearch() {
-    setPhoneCountryCode("PK");
-    setPhoneNumber("");
-    setPhoneSearchResult(null);
-    setPhoneSearchStatus("idle");
-    setPhoneSearchError("");
-  }
-
   function closeNewChat() {
     setNewChatOpen(false);
     setUserQuery("");
@@ -1432,53 +1531,18 @@ export default function ConnectifyWorkspace({
     setCreateChatError("");
     setGroupName("");
     setSelectedGroupMemberIds([]);
-    clearPhoneSearch();
   }
 
-  async function searchByPhone(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!isAuthenticated || phoneSearchStatus === "loading" || creatingChatFor) return;
-    setPhoneSearchStatus("loading");
-    setPhoneSearchResult(null);
-    setPhoneSearchError("");
-    try {
-      const response = await fetch("/api/users/search-by-phone", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phoneNumber, countryCode: phoneCountryCode }),
-      });
-      if (!response.ok) {
-        throw new Error(await responseError(response, "The phone number could not be searched."));
-      }
-      const body: unknown = await response.json();
-      if (!isRecord(body) || !("user" in body)) {
-        throw new Error("The phone search response had an unexpected format.");
-      }
-      const result = body.user === null ? null : parsePhoneSearchResult(body.user);
-      if (body.user !== null && !result) {
-        throw new Error("The phone search response had an unexpected format.");
-      }
-      setPhoneSearchResult(result);
-      setPhoneSearchStatus("loaded");
-    } catch (error) {
-      setPhoneSearchError(
-        error instanceof Error ? error.message : "The phone number could not be searched.",
-      );
-      setPhoneSearchStatus("error");
-    }
-  }
-
-  async function startPhoneChat() {
-    if (!phoneSearchResult || creatingChatFor || uploadingFile) return;
-    setCreatingChatFor(phoneSearchResult.id);
+  async function startDirectChat(user: UserSearchResult) {
+    if (creatingChatFor || uploadingFile) return;
+    setCreatingChatFor(user.id);
     setCreateChatError("");
     try {
-      const response = await fetch("/api/chats/by-phone", {
+      const response = await fetch("/api/chats", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phoneNumber, countryCode: phoneCountryCode }),
+        body: JSON.stringify({ userId: user.id }),
       });
       if (!response.ok) {
         throw new Error(await responseError(response, "The conversation could not be started."));
@@ -1793,19 +1857,42 @@ export default function ConnectifyWorkspace({
     typingConversationRef.current = null;
   }
 
-    function createPeerConnection(callId: string, conversationId: string) {
+    async function flushPendingIceCandidates(peer: RTCPeerConnection) {
+      const candidates = pendingIceCandidatesRef.current;
+      pendingIceCandidatesRef.current = [];
+      for (const candidate of candidates) {
+        await peer.addIceCandidate(candidate);
+      }
+    }
+
+    function createPeerConnection(
+      callId: string,
+      conversationId: string,
+      kind: "voice" | "video"
+    ) {
       const peer = new RTCPeerConnection({
         iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
       });
       peerConnectionRef.current = peer;
+      currentCallIdRef.current = callId;
       peer.onicecandidate = (event) => {
         if (event.candidate) {
-          realtimeSocketRef.current?.emit("call:ice", {
+          const socket = realtimeSocketRef.current;
+          if (!socket?.connected) {
+            setCallError("The live connection was lost during the call.");
+            return;
+          }
+          socket.emit("call:ice", {
             conversationId,
             callId,
-            kind: activeCall?.kind ?? incomingCall?.kind ?? "voice",
+            kind,
             candidate: event.candidate.toJSON()
           });
+        }
+      };
+      peer.onconnectionstatechange = () => {
+        if (peer.connectionState === "failed") {
+          setCallError("The call could not connect. Check the network and try again.");
         }
       };
       peer.ontrack = (event) => {
@@ -1818,59 +1905,100 @@ export default function ConnectifyWorkspace({
 
     async function startCall(kind: "voice" | "video") {
       if (!selectedChat || selectedChat.isGroup || activeCall || incomingCall) return;
+      const socket = realtimeSocketRef.current;
+      if (!socket?.connected) {
+        setCallError("Live calling is unavailable while the connection is reconnecting.");
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCallError("This browser cannot access a microphone or camera for calls.");
+        return;
+      }
       setCallError("");
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
           video: kind === "video"
         });
+        if (!socket.connected) {
+          stream.getTracks().forEach((track) => track.stop());
+          throw new Error("The live connection was lost. Reconnect and try again.");
+        }
         localStreamRef.current = stream;
         if (localVideoRef.current) localVideoRef.current.srcObject = stream;
         const callId = crypto.randomUUID();
         const call = { callId, conversationId: selectedChat.id, kind, incoming: false };
         setActiveCall(call);
-        const peer = createPeerConnection(callId, selectedChat.id);
+        pendingIceCandidatesRef.current = [];
+        const peer = createPeerConnection(callId, selectedChat.id, kind);
         stream.getTracks().forEach((track) => peer.addTrack(track, stream));
         const offer = await peer.createOffer();
         await peer.setLocalDescription(offer);
-        realtimeSocketRef.current?.emit("call:offer", {
+        if (!socket.connected) {
+          throw new Error("The live connection was lost. Reconnect and try again.");
+        }
+        socket.emit("call:offer", {
           conversationId: selectedChat.id,
           callId,
           kind,
           sdp: offer.sdp
         });
       } catch (error) {
-        setCallError(error instanceof Error ? error.message : "The call could not start.");
+        endCall(false);
+        setCallError(callErrorMessage(error, kind, "The call could not start."));
       }
     }
 
     async function acceptCall() {
       if (!incomingCall) return;
+      const call = incomingCall;
+      const socket = realtimeSocketRef.current;
+      if (!socket?.connected) {
+        setCallError("Live calling is unavailable while the connection is reconnecting.");
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCallError("This browser cannot access a microphone or camera for calls.");
+        return;
+      }
+      if (!call.sdp) {
+        setCallError("The call request is incomplete. Ask the caller to try again.");
+        return;
+      }
       setCallError("");
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
-          video: incomingCall.kind === "video"
+          video: call.kind === "video"
         });
+        if (!socket.connected) {
+          stream.getTracks().forEach((track) => track.stop());
+          throw new Error("The live connection was lost. Reconnect and try again.");
+        }
         localStreamRef.current = stream;
         if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-        const peer = createPeerConnection(incomingCall.callId, incomingCall.conversationId);
+        const peer = createPeerConnection(call.callId, call.conversationId, call.kind);
         stream.getTracks().forEach((track) => peer.addTrack(track, stream));
-        if (incomingCall.sdp) {
-          await peer.setRemoteDescription({ type: "offer", sdp: incomingCall.sdp });
-          const answer = await peer.createAnswer();
-          await peer.setLocalDescription(answer);
-          realtimeSocketRef.current?.emit("call:answer", {
-            conversationId: incomingCall.conversationId,
-            callId: incomingCall.callId,
-            kind: incomingCall.kind,
-            sdp: answer.sdp
-          });
+        await peer.setRemoteDescription({ type: "offer", sdp: call.sdp });
+        await flushPendingIceCandidates(peer);
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        if (!socket.connected) {
+          throw new Error("The live connection was lost. Reconnect and try again.");
         }
-        setActiveCall({ ...incomingCall, incoming: true });
+        socket.emit("call:answer", {
+          conversationId: call.conversationId,
+          callId: call.callId,
+          kind: call.kind,
+          sdp: answer.sdp
+        });
+        setActiveCall({ ...call, incoming: true });
         setIncomingCall(null);
       } catch (error) {
-        setCallError(error instanceof Error ? error.message : "The call could not be accepted.");
+        endCall(false);
+        currentCallIdRef.current = call.callId;
+        setIncomingCall(call);
+        setCallError(callErrorMessage(error, call.kind, "The call could not be accepted."));
       }
     }
 
@@ -1887,12 +2015,22 @@ export default function ConnectifyWorkspace({
       peerConnectionRef.current = null;
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
       localStreamRef.current = null;
+      currentCallIdRef.current = null;
+      pendingIceCandidatesRef.current = [];
       if (localVideoRef.current) localVideoRef.current.srcObject = null;
       if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
       setActiveCall(null);
       setIncomingCall(null);
+      setCallError("");
     }
 
+  const ownStatus = statuses.find((status) => status.userId === activeUserId);
+  const recentStatuses = statuses
+    .filter((status) => status.userId !== activeUserId)
+    .slice(0, 8);
+  const callConversationId = activeCall?.conversationId ?? incomingCall?.conversationId;
+  const callConversation = chats.find((chat) => chat.id === callConversationId);
+  const callKind = activeCall?.kind ?? incomingCall?.kind;
   const navItems = [
     { key: "chats" as const, label: "Chats", icon: MessageCircle },
     { key: "updates" as const, label: "Updates", icon: Star },
@@ -1902,15 +2040,20 @@ export default function ConnectifyWorkspace({
     theme === "dark" ? <Moon /> : theme === "light" ? <Sun /> : <Settings />;
 
   return (
-    <div
-      className={`${styles.workspace} ${detailsOpen ? styles.withDetails : ""} ${
-        mobileConversationOpen ? styles.showConversation : ""
-      }`}
-      data-theme={theme}
-    >
+    <div className={styles.workspaceFrame} data-theme={theme}>
+      <div
+        className={`${styles.workspace} ${detailsOpen ? styles.withDetails : ""} ${
+          mobileConversationOpen ? styles.showConversation : ""
+        }`}
+        data-theme={theme}
+      >
       <aside className={styles.sidebar} aria-label="Main navigation">
         <div className={styles.brand}>
-          <span className={styles.brandLogo} aria-hidden="true" />
+          <span className={styles.brandLogo} aria-hidden="true">
+            <svg viewBox="0 0 44 44">
+              <path d="M31 13.5a12.5 12.5 0 1 0 0 17" />
+            </svg>
+          </span>
           <span>Connectify</span>
         </div>
         <nav className={styles.sideNav} aria-label="Workspace sections">
@@ -1984,6 +2127,7 @@ export default function ConnectifyWorkspace({
               </Link>
             </nav>
           )}
+          <PwaInstallPrompt placement="sidebar" />
           <div className={styles.account}>
             <span className={styles.accountAvatar} aria-hidden="true">
               {isAuthenticated && userName ? initials(userName) : "G"}
@@ -2086,6 +2230,58 @@ export default function ConnectifyWorkspace({
         </header>
 
         {section !== "updates" ? (
+          <>
+          {section === "chats" && isAuthenticated && (
+            <section className={styles.statusStrip} aria-label="Recent statuses">
+              <div className={styles.statusStripHeading}>
+                <strong>Updates</strong>
+                <button type="button" onClick={() => changeSection("updates")}>
+                  See all
+                </button>
+              </div>
+              <div className={styles.statusStripItems}>
+                <button
+                  type="button"
+                  className={styles.statusStripItem}
+                  onClick={() => changeSection("updates")}
+                >
+                  <span className={`${styles.statusStripAvatar} ${styles.statusStripOwn}`}>
+                    {ownStatus?.photoUrl ? (
+                      <img src={ownStatus.photoUrl} alt="" />
+                    ) : (
+                      initials(userName || "You")
+                    )}
+                    <span className={styles.statusStripAdd}><Plus aria-hidden="true" /></span>
+                  </span>
+                  <span>My status</span>
+                </button>
+                {recentStatuses.map((status) => (
+                  <button
+                    type="button"
+                    className={styles.statusStripItem}
+                    key={status.id}
+                    onClick={() => {
+                      setActiveStatus(status);
+                      void viewStatus(status);
+                    }}
+                  >
+                    <span
+                      className={`${styles.statusStripAvatar} ${
+                        status.viewedByMe ? styles.statusStripViewed : styles.statusStripUnread
+                      }`}
+                    >
+                      {status.photoUrl ? (
+                        <img src={status.photoUrl} alt="" />
+                      ) : (
+                        initials(status.fullName)
+                      )}
+                    </span>
+                    <span>{status.fullName}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           <div className={styles.chatRows}>
             {chatsStatus === "loading" && (
               <div className={styles.listStatus} role="status">
@@ -2210,6 +2406,7 @@ export default function ConnectifyWorkspace({
               </div>
             )}
           </div>
+          </>
         ) : (
           <div className={styles.statusWorkspace}>
             {isAuthenticated && (
@@ -2222,8 +2419,40 @@ export default function ConnectifyWorkspace({
                   onChange={(event) => setStatusDraft(event.target.value)}
                   maxLength={700}
                   rows={4}
-                  placeholder="Share a short update"
+                  placeholder="Add a caption (optional for photos and videos)"
                 />
+                <input
+                  ref={statusMediaInputRef}
+                  type="file"
+                  accept="image/avif,image/gif,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"
+                  hidden
+                  onChange={chooseStatusMedia}
+                />
+                <button
+                  className={styles.secondaryButton}
+                  type="button"
+                  disabled={statusSubmitting}
+                  onClick={() => statusMediaInputRef.current?.click()}
+                >
+                  <ImagePlus aria-hidden="true" />
+                  Add photo or video
+                </button>
+                {statusMedia && (
+                  <div className={styles.statusMediaSelection}>
+                    <span>
+                      {statusMedia.type.startsWith("video/") ? "Video" : "Photo"}:{" "}
+                      {statusMedia.name} · {formatFileSize(statusMedia.size)}
+                    </span>
+                    <button
+                      className={styles.textButton}
+                      type="button"
+                      disabled={statusSubmitting}
+                      onClick={() => setStatusMedia(null)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
                 <div className={styles.statusComposerFooter}>
                   <label htmlFor="status-visibility">Who can see it?</label>
                   <select
@@ -2243,7 +2472,7 @@ export default function ConnectifyWorkspace({
                 <button
                   className={styles.primaryButton}
                   type="submit"
-                  disabled={!statusDraft.trim() || statusSubmitting}
+                  disabled={(!statusDraft.trim() && !statusMedia) || statusSubmitting}
                 >
                   {statusSubmitting ? "Sharing…" : "Share status"}
                 </button>
@@ -2301,7 +2530,24 @@ export default function ConnectifyWorkspace({
                           <small>@{status.username} · {timeLabel(status.createdAt)}</small>
                         </span>
                       </div>
-                      <p className={styles.statusText}>{status.text}</p>
+                      {status.mediaUrl && status.kind === "image" && (
+                        <img
+                          className={styles.statusMedia}
+                          src={status.mediaUrl}
+                          alt={`Status shared by ${status.fullName}`}
+                          loading="lazy"
+                        />
+                      )}
+                      {status.mediaUrl && status.kind === "video" && (
+                        <video
+                          className={styles.statusMedia}
+                          src={status.mediaUrl}
+                          controls
+                          playsInline
+                          preload="metadata"
+                        />
+                      )}
+                      {status.text && <p className={styles.statusText}>{status.text}</p>}
                       <div className={styles.statusCardFooter}>
                         <span>
                           {isOwn
@@ -2316,6 +2562,16 @@ export default function ConnectifyWorkspace({
                               ? "Viewed"
                               : "New update"}
                         </span>
+                        <button
+                              className={styles.textButton}
+                              type="button"
+                              onClick={() => {
+                                setActiveStatus(status);
+                                void viewStatus(status);
+                              }}
+                        >
+                              View
+                        </button>
                         {isOwn ? (
                           <button
                             className={styles.textButton}
@@ -2383,8 +2639,18 @@ export default function ConnectifyWorkspace({
                   className={styles.iconButton}
                   type="button"
                   aria-label="Start voice call"
-                  title="Start voice call"
-                  disabled={selectedChat.isGroup || activeCall !== null || incomingCall !== null}
+                  title={
+                    selectedChat.isGroup
+                      ? "Calls are only available in direct chats"
+                      : realtimeStatus !== "connected"
+                        ? "Try again when the live connection is ready"
+                        : "Start voice call"
+                  }
+                  disabled={
+                    selectedChat.isGroup ||
+                    activeCall !== null ||
+                    incomingCall !== null
+                  }
                   onClick={() => void startCall("voice")}
                 >
                   <Phone aria-hidden="true" />
@@ -2393,8 +2659,18 @@ export default function ConnectifyWorkspace({
                   className={styles.iconButton}
                   type="button"
                   aria-label="Start video call"
-                  title="Start video call"
-                  disabled={selectedChat.isGroup || activeCall !== null || incomingCall !== null}
+                  title={
+                    selectedChat.isGroup
+                      ? "Calls are only available in direct chats"
+                      : realtimeStatus !== "connected"
+                        ? "Try again when the live connection is ready"
+                        : "Start video call"
+                  }
+                  disabled={
+                    selectedChat.isGroup ||
+                    activeCall !== null ||
+                    incomingCall !== null
+                  }
                   onClick={() => void startCall("video")}
                 >
                   <Video aria-hidden="true" />
@@ -2425,6 +2701,9 @@ export default function ConnectifyWorkspace({
                 <p className={styles.realtimeNotice} role="status">
                   Live updates are reconnecting. Messages remain saved to your account.
                 </p>
+              )}
+              {callError && !activeCall && !incomingCall && (
+                <p className={styles.dialogError} role="alert">{callError}</p>
               )}
               {typingUserId && (
                 <p className={styles.typingNotice} role="status">
@@ -2676,13 +2955,37 @@ export default function ConnectifyWorkspace({
           </p>
           {!selectedChat.isGroup && (
             <div className={styles.contactActions}>
-              <button type="button" disabled title="Calls are unavailable">
+              <button
+                type="button"
+                aria-label="Start voice call"
+                disabled={activeCall !== null || incomingCall !== null}
+                title={
+                  realtimeStatus !== "connected"
+                    ? "Try again when the live connection is ready"
+                    : activeCall || incomingCall
+                      ? "A call is already in progress"
+                      : "Start voice call"
+                }
+                onClick={() => void startCall("voice")}
+              >
                 <Phone aria-hidden="true" />
-                Call unavailable
+                Call
               </button>
-              <button type="button" disabled title="Calls are unavailable">
+              <button
+                type="button"
+                aria-label="Start video call"
+                disabled={activeCall !== null || incomingCall !== null}
+                title={
+                  realtimeStatus !== "connected"
+                    ? "Try again when the live connection is ready"
+                    : activeCall || incomingCall
+                      ? "A call is already in progress"
+                      : "Start video call"
+                }
+                onClick={() => void startCall("video")}
+              >
                 <Video aria-hidden="true" />
-                Video unavailable
+                Video call
               </button>
             </div>
           )}
@@ -2902,7 +3205,7 @@ export default function ConnectifyWorkspace({
                 ? "Choose Connectify accounts to add to your group."
                 : newChatMode === "add-member"
                   ? "Search for Connectify accounts to add to this group."
-                  : "Start a chat using phone number."}
+                  : "Find a Connectify account by name, username, or email."}
             </p>
             {newChatMode === "group" && (
               <div className={styles.searchBox}>
@@ -2919,153 +3222,45 @@ export default function ConnectifyWorkspace({
                 />
               </div>
             )}
-            {newChatMode === "direct" ? (
-              <form className={styles.phoneSearchForm} onSubmit={searchByPhone}>
-                <label className={styles.srOnly} htmlFor="phone-country">
-                  Country code
-                </label>
-                <select
-                  id="phone-country"
-                  className={styles.phoneCountrySelect}
-                  value={phoneCountryCode}
-                  disabled={!isAuthenticated || phoneSearchStatus === "loading"}
-                  onChange={(event) => {
-                    setPhoneCountryCode(event.target.value);
-                    setPhoneSearchResult(null);
-                    setPhoneSearchStatus("idle");
-                    setPhoneSearchError("");
-                  }}
-                >
-                  {phoneCountryOptions.map((option) => (
-                    <option key={option.countryCode} value={option.countryCode}>
-                      {option.flag} {option.callingCode} {option.name}
-                    </option>
-                  ))}
-                </select>
-                <label className={styles.srOnly} htmlFor="phone-search">
-                  Phone number
-                </label>
-                <input
-                  id="phone-search"
-                  ref={phoneSearchInputRef}
-                  className={styles.phoneNumberInput}
-                  type="tel"
-                  autoComplete="tel"
-                  inputMode="tel"
-                  value={phoneNumber}
-                  disabled={!isAuthenticated || phoneSearchStatus === "loading"}
-                  onChange={(event) => {
-                    setPhoneNumber(event.target.value);
-                    setPhoneSearchResult(null);
-                    setPhoneSearchStatus("idle");
-                    setPhoneSearchError("");
-                  }}
-                  placeholder="Phone number"
-                  maxLength={64}
-                />
-                <div className={styles.phoneSearchActions}>
-                  <button
-                    className={styles.primaryButton}
-                    type="submit"
-                    disabled={
-                      !isAuthenticated ||
-                      !phoneNumber.trim() ||
-                      phoneSearchStatus === "loading" ||
-                      creatingChatFor !== null
-                    }
-                  >
-                    <Search aria-hidden="true" />
-                    {phoneSearchStatus === "loading" ? "Searching…" : "Search"}
-                  </button>
-                  <button
-                    className={styles.secondaryButton}
-                    type="button"
-                    onClick={clearPhoneSearch}
-                    disabled={phoneSearchStatus === "loading" || creatingChatFor !== null}
-                  >
-                    Clear
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className={styles.searchBox}>
-                <Search aria-hidden="true" />
-                <label className={styles.srOnly} htmlFor="user-search">
-                  Search users
-                </label>
-                <input
-                  id="user-search"
-                  type="search"
-                  ref={userSearchInputRef}
-                  value={userQuery}
-                  onChange={(event) => setUserQuery(event.target.value)}
-                  placeholder="Search by name or username"
-                  autoComplete="off"
-                />
-              </div>
-            )}
+            <div className={styles.searchBox}>
+              <Search aria-hidden="true" />
+              <label className={styles.srOnly} htmlFor="user-search">
+                Search Connectify accounts
+              </label>
+              <input
+                id="user-search"
+                type="search"
+                ref={userSearchInputRef}
+                value={userQuery}
+                disabled={!isAuthenticated}
+                onChange={(event) => setUserQuery(event.target.value)}
+                placeholder={
+                  newChatMode === "direct"
+                    ? "Name, username, or email"
+                    : "Search by name or username"
+                }
+                autoComplete="off"
+                maxLength={320}
+              />
+            </div>
             {!isAuthenticated && (
               <p className={styles.dialogMessage}>
                 <a href="/login">Log in</a> to search for Connectify accounts.
               </p>
             )}
-            {newChatMode === "direct" && isAuthenticated && phoneSearchStatus === "idle" && (
+            {isAuthenticated && userQuery.trim().length < 2 && (
               <p className={styles.dialogMessage}>
-                Enter a phone number to find an account that allows phone discovery.
+                {newChatMode === "direct"
+                  ? "Search by name, username, or exact email."
+                  : "Enter at least 2 characters to search."}
               </p>
             )}
-            {newChatMode !== "direct" && isAuthenticated && userQuery.trim().length < 2 && (
-              <p className={styles.dialogMessage}>
-                Enter at least 2 characters to search.
-              </p>
-            )}
-            {newChatMode === "direct" && phoneSearchStatus === "loading" && (
-              <p className={styles.dialogMessage} role="status">
-                Searching for a Connectify account…
-              </p>
-            )}
-            {newChatMode === "direct" && phoneSearchStatus === "error" && (
-              <p className={styles.dialogError} role="alert">{phoneSearchError}</p>
-            )}
-            {newChatMode === "direct" &&
-              phoneSearchStatus === "loaded" &&
-              !phoneSearchResult && (
-                <p className={styles.dialogMessage}>
-                  No Connectify account found for this number.
-                </p>
-              )}
-            {newChatMode === "direct" && phoneSearchResult && (
-              <div className={styles.phoneUserResult}>
-                <span className={styles.avatar}>
-                  {phoneSearchResult.photoUrl ? (
-                    <img src={phoneSearchResult.photoUrl} alt="" />
-                  ) : (
-                    initials(phoneSearchResult.fullName)
-                  )}
-                </span>
-                <span className={styles.userResultText}>
-                  <strong>{phoneSearchResult.fullName}</strong>
-                  <small>
-                    @{phoneSearchResult.username}
-                    {phoneSearchResult.isOnline ? " · Online" : ""}
-                  </small>
-                </span>
-                <button
-                  className={styles.primaryButton}
-                  type="button"
-                  disabled={creatingChatFor !== null || uploadingFile}
-                  onClick={() => void startPhoneChat()}
-                >
-                  {creatingChatFor === phoneSearchResult.id ? "Starting…" : "Start Chat"}
-                </button>
-              </div>
-            )}
-            {newChatMode !== "direct" && usersStatus === "loading" && (
+            {usersStatus === "loading" && (
               <p className={styles.dialogMessage} role="status">
                 Searching accounts…
               </p>
             )}
-            {newChatMode !== "direct" && usersStatus === "error" && (
+            {usersStatus === "error" && (
               <div className={styles.dialogError} role="alert">
                 <p>{usersError}</p>
                 <button
@@ -3077,15 +3272,19 @@ export default function ConnectifyWorkspace({
                 </button>
               </div>
             )}
-            {newChatMode !== "direct" && usersStatus === "loaded" && users.length === 0 && (
-              <p className={styles.dialogMessage}>No matching accounts found.</p>
+            {usersStatus === "loaded" && users.length === 0 && (
+              <p className={styles.dialogMessage}>
+                {newChatMode === "direct"
+                  ? "No account found. Try their name, username, or exact email."
+                  : "No matching accounts found."}
+              </p>
             )}
             {createChatError && (
               <p className={styles.dialogError} role="alert">
                 {createChatError}
               </p>
             )}
-            {newChatMode !== "direct" && usersStatus === "loaded" && users.length > 0 && (
+            {usersStatus === "loaded" && users.length > 0 && (
               <ul className={styles.userResults} aria-label="Matching accounts">
                 {users.map((user) => (
                   <li key={user.id}>
@@ -3105,6 +3304,10 @@ export default function ConnectifyWorkspace({
                       onClick={() => {
                         if (newChatMode === "add-member") {
                           void addGroupMember(user);
+                          return;
+                        }
+                        if (newChatMode === "direct") {
+                          void startDirectChat(user);
                           return;
                         }
                         setSelectedGroupMemberIds((current) =>
@@ -3167,29 +3370,101 @@ export default function ConnectifyWorkspace({
           </section>
         </div>
       )}
+      {activeStatus && (
+        <div
+          className={styles.statusViewerBackdrop}
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setActiveStatus(null);
+          }}
+        >
+          <section
+            className={styles.statusViewer}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="status-viewer-title"
+          >
+            <div className={styles.statusViewerProgress} aria-hidden="true">
+              <span />
+            </div>
+            <header className={styles.statusViewerHeader}>
+              <span className={styles.statusViewerAvatar}>
+                {activeStatus.photoUrl ? (
+                  <img src={activeStatus.photoUrl} alt="" />
+                ) : (
+                  initials(activeStatus.fullName)
+                )}
+              </span>
+              <span>
+                <strong id="status-viewer-title">{activeStatus.fullName}</strong>
+                <small>{timeLabel(activeStatus.createdAt)}</small>
+              </span>
+              <button
+                type="button"
+                className={styles.statusViewerClose}
+                aria-label="Close status"
+                onClick={() => setActiveStatus(null)}
+              >
+                <X aria-hidden="true" />
+              </button>
+            </header>
+            {activeStatus.mediaUrl && activeStatus.kind === "image" && (
+              <img
+                className={styles.statusViewerMedia}
+                src={activeStatus.mediaUrl}
+                alt={`Status shared by ${activeStatus.fullName}`}
+              />
+            )}
+            {activeStatus.mediaUrl && activeStatus.kind === "video" && (
+              <video
+                className={styles.statusViewerMedia}
+                src={activeStatus.mediaUrl}
+                controls
+                playsInline
+                autoPlay
+              />
+            )}
+            {activeStatus.text && (
+              <p className={styles.statusViewerText}>{activeStatus.text}</p>
+            )}
+            <small className={styles.statusViewerUsername}>@{activeStatus.username}</small>
+          </section>
+        </div>
+      )}
       {(incomingCall || activeCall) && (
         <div className={styles.callOverlay} role="dialog" aria-modal="true" aria-label="Call">
           <div className={styles.callCard}>
-            <div className={styles.callVideos}>
+            <div
+              className={`${styles.callVideos} ${
+                callKind === "voice" ? styles.audioCallView : ""
+              }`}
+            >
               <video
                 ref={remoteVideoRef}
-                className={styles.remoteVideo}
+                className={callKind === "voice" ? styles.audioOnlyVideo : styles.remoteVideo}
                 autoPlay
                 playsInline
               />
-              <video
-                ref={localVideoRef}
-                className={styles.localVideo}
-                autoPlay
-                muted
-                playsInline
-              />
+              {callKind === "voice" ? (
+                <div className={styles.audioCallBadge}>
+                  <Phone aria-hidden="true" />
+                  <span>Voice call</span>
+                </div>
+              ) : (
+                <video
+                  ref={localVideoRef}
+                  className={styles.localVideo}
+                  autoPlay
+                  muted
+                  playsInline
+                />
+              )}
             </div>
             <strong>
               {incomingCall ? "Incoming " : ""}
-              {incomingCall?.kind ?? activeCall?.kind} call
+              {callKind} call
             </strong>
-            {selectedChat && <small>{selectedChat.name}</small>}
+            {callConversation && <small>{callConversation.name}</small>}
             {callError && <p className={styles.dialogError} role="alert">{callError}</p>}
             <div className={styles.callActions}>
               {incomingCall && (
@@ -3208,6 +3483,7 @@ export default function ConnectifyWorkspace({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

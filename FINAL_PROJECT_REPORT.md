@@ -1,31 +1,35 @@
-# Connectify Chat — Current Project Report
+# Connectify — Project Report
 
-## Delivered in the workspace
+## Application
 
-- Next.js/React/TypeScript foundation while preserving the original static files and assets.
-- Custom registration, login, logout, session, and password-reset flows.
-- Provisional Drizzle models for users, settings, conversations, messages, receipts, groups, attachments, safety actions, notifications, and statuses.
-- Authenticated REST APIs for chat, user discovery, group membership, profile/settings, privacy, notifications, and text status.
-- Socket.IO service with short-lived-token authentication, database session checks, membership-checked events, typing, and receipt support.
-- Cloudinary signed upload and private-download foundation.
-- Responsive workspace wired to real chat APIs, realtime events, group creation/member management, text status, theme persistence, and attachments.
-- Architecture, database, API, realtime, security, and deployment documentation.
+Connectify is a WhatsApp-inspired messaging PWA built with Next.js, React, TypeScript, PostgreSQL, Drizzle ORM, Socket.IO, WebRTC, and Cloudinary.
 
-## Not completed or verified
+## Implemented
 
-- Dependencies and the npm cache are stored on E: because C: has little free space. The workspace uses a junction to the E: `node_modules`; the generated `package-lock.json` is in the workspace.
-- `npm run typecheck` passes. `npm run lint` exits successfully with 10 non-blocking image-optimization and navigation warnings.
-- The production build passes from the E-drive validation copy. Builds launched from the C-drive workspace fail because neither Turbopack nor webpack resolves Next.js through the cross-drive dependency junction; Next.js also warns that the workspace lockfile is outside its detected project root.
-- The production server in the E-drive copy returned HTTP 200 for `/`. `/api/health` returned 503 because no database is configured, as expected.
-- `npm test` finds no test files, so there is no automated test suite to run.
-- Neon schema and migration are unverified; no migration was generated or applied.
-- Neon, SMTP, Cloudinary, and realtime-host settings are not configured.
-- No production deployment was attempted.
-- Voice/video calling, media statuses, push notifications, and some message actions are not implemented in the workspace.
+- Email/password registration and authentication, HTTP-only sessions, and password reset.
+- Direct/group conversations, user search, profile/settings, privacy controls, and message actions.
+- Realtime presence, typing, message receipts, and conversation events.
+- Text, photo, and video statuses with optional captions, audience controls, view tracking, and 24-hour expiry.
+- One-to-one voice/video calls with WebRTC signaling over Socket.IO.
+- Signed authenticated Cloudinary uploads and private media access checks.
+- Responsive WhatsApp-inspired workspace, installable PWA manifest, offline fallback, and service worker.
 
-## Safe next steps
+## Architecture and data flow
 
-1. For repeatable production builds, use the E-drive project copy or move the workspace and dependencies onto the same drive.
-2. Add focused tests for auth, privacy, direct/group membership, upload verification, and realtime reconnect behavior.
-3. Obtain a read-only existing-schema export or isolated test database and review generated migration SQL before any apply operation.
-4. Configure SMTP, Cloudinary, and a persistent realtime host with secrets supplied outside source control.
+The browser uses same-origin REST APIs on Vercel for authenticated data changes. Next.js validates requests and authorizes access before Drizzle reads/writes Neon PostgreSQL. Cloudinary stores authenticated private media; status media is accessed through an application route that rechecks visibility, expiry, and block relationships.
+
+A separate persistent Socket.IO service authenticates a short-lived token and checks current conversation membership before relaying realtime events. For calls, it relays WebRTC offers, answers, and ICE candidates only; media streams flow peer-to-peer between browsers. See [ARCHITECTURE.md](./ARCHITECTURE.md), [the architecture diagram](./docs/architecture.svg), and [SOCKET_EVENTS.md](./SOCKET_EVENTS.md).
+
+## Deployment
+
+The production web app is deployed at [https://connectify-ui-mu.vercel.app](https://connectify-ui-mu.vercel.app). The realtime service is a separate Render deployment and must be kept healthy independently.
+
+Photo/video uploads require Cloudinary credentials. Calls require the realtime service, HTTPS, and browser microphone/camera permission. The current WebRTC configuration uses STUN without TURN, so restrictive networks can prevent calls. Group calls and push notifications are not implemented.
+
+## Verification
+
+- `npm run typecheck` passes.
+- `npm test` passes 12 unit tests.
+- `npm run build` completes successfully, including the status-media API route.
+- Targeted ESLint reports no errors; existing non-blocking warnings remain.
+- End-to-end media and calls still need testing with configured providers and two signed-in accounts.

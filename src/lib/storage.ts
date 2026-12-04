@@ -167,13 +167,48 @@ export function getPrivateDownloadUrl(
   publicId: string,
   resourceType: string,
   format: string,
-  mimeType: string
+  mimeType: string,
+  attachment = !mimeType.startsWith("image/")
 ): string {
   getCloudinary();
   return cloudinary.utils.private_download_url(publicId, format, {
-    attachment: !mimeType.startsWith("image/"),
+    attachment,
     expires_at: Math.floor(Date.now() / 1000) + 5 * 60,
     resource_type: resourceType,
     type: "authenticated"
   });
+}
+
+export async function getPrivateStatusMediaUrl(
+  publicId: string,
+  ownerId: string,
+  kind: "image" | "video"
+): Promise<string> {
+  getCloudinary();
+  if (!publicId.startsWith(`connectify/${ownerId}/`) || publicId.length > 255) {
+    throw new Error("UPLOAD_OWNERSHIP_INVALID");
+  }
+  const resource = await cloudinary.api.resource(publicId, {
+    resource_type: kind,
+    type: "authenticated",
+    context: true
+  });
+  const format = String(resource.format || "").toLowerCase();
+  const allowedFormats = kind === "image"
+    ? new Set(["avif", "gif", "jpg", "jpeg", "png", "webp"])
+    : new Set(["mp4", "mov", "webm"]);
+  if (
+    resource.context?.custom?.owner_id !== ownerId ||
+    resource.resource_type !== kind ||
+    !allowedFormats.has(format)
+  ) {
+    throw new Error("UPLOAD_OWNERSHIP_INVALID");
+  }
+  return getPrivateDownloadUrl(
+    publicId,
+    kind,
+    format,
+    kind === "image" ? `image/${format}` : `video/${format}`,
+    false
+  );
 }

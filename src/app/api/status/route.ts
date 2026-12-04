@@ -4,11 +4,20 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db";
 import { blockedUsers, contacts, statuses, statusViews, userProfiles, users } from "@/lib/db/schema";
 import { assertSameOrigin, errorMessage, jsonError } from "@/lib/http";
+import { verifyUploadedAsset } from "@/lib/storage";
 
 export const runtime = "nodejs";
 const statusSchema = z.object({
-  text: z.string().trim().min(1).max(700),
+  text: z.string().trim().max(700).default(""),
+  media: z.object({
+    publicId: z.string().min(1).max(255),
+    fileName: z.string().trim().min(1).max(255),
+    mimeType: z.string().regex(/^(image\/(avif|gif|jpeg|png|webp)|video\/(mp4|quicktime|webm))$/),
+    sizeBytes: z.number().int().positive().max(25 * 1024 * 1024)
+  }).optional(),
   visibility: z.enum(["everyone", "contacts", "nobody"]).default("contacts")
+}).refine((value) => value.text.length > 0 || Boolean(value.media), {
+  message: "Add some text or choose a photo or video for your status."
 });
 
 export async function GET(): Promise<Response> {
@@ -26,6 +35,7 @@ export async function GET(): Promise<Response> {
         userId: statuses.userId,
         kind: statuses.kind,
         text: statuses.text,
+        storageKey: statuses.storageKey,
         visibility: statuses.visibility,
         expiresAt: statuses.expiresAt,
         createdAt: statuses.createdAt,
@@ -49,9 +59,10 @@ export async function GET(): Promise<Response> {
       return status.visibility === "contacts" && contactIds.has(status.userId);
     }).map((status) => {
       const isContact = contactIds.has(status.userId);
-      const { showPhoto, ...publicStatus } = status;
+      const { showPhoto, storageKey, ...publicStatus } = status;
       return {
         ...publicStatus,
+        mediaUrl: storageKey ? `/api/status/${status.id}/media` : null,
         photoUrl: showPhoto === "everyone" ||
           (showPhoto === "contacts" && isContact)
           ? status.photoUrl ? `/api/users/${status.userId}/photo` : null
@@ -74,19 +85,34 @@ export async function POST(request: Request): Promise<Response> {
     if (!user) return jsonError("Authentication required.", 401);
     const payload = statusSchema.safeParse(await request.json());
     if (!payload.success) return jsonError(payload.error.issues[0]?.message || "Status is invalid.", 400);
+    const media = payload.data.media
+      ? await verifyUploadedAsset(user.id, payload.data.media)
+      : null;
+    if (media && media.resourceType !== (payload.data.media?.mimeType.startsWith("image/") ? "image" : "video")) {
+      return jsonError("Choose a valid photo or video for your status.", 415);
+    }
     const now = new Date();
     const [status] = await getDatabase().insert(statuses).values({
       userId: user.id,
-      kind: "text",
-      text: payload.data.text,
+      kind: media ? (media.resourceType === "image" ? "image" : "video") : "text",
+      text: payload.data.text || null,
+      storageKey: media?.storageKey ?? null,
       visibility: payload.data.visibility,
       expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000)
     }).returning();
     return Response.json({ status }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message.includes("same-origin")) return jsonError(error.message, 403);
+    if (error instanceof Error && error.message === "FILE_TYPE_NOT_ALLOWED") return jsonError("This status media type is not allowed.", 415);
+    if (error instanceof Error && error.message === "FILE_SIZE_NOT_ALLOWED") return jsonError("Status photos and videos must be 25 MB or smaller.", 413);
+    if (error instanceof Error && error.message === "UPLOAD_OWNERSHIP_INVALID") return jsonError("The uploaded status media could not be verified.", 400);
     console.error("Status creation failed:", errorMessage(error));
-    return jsonError("Status could not be created.", 500);
+    return jsonError(
+      error instanceof Error && error.message.includes("Cloudinary storage is not configured")
+        ? error.message
+        : "Status could not be created.",
+      error instanceof Error && error.message.includes("Cloudinary storage is not configured") ? 503 : 500
+    );
   }
 }
 

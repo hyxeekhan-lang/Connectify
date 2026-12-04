@@ -2,7 +2,7 @@
 
 Connectify is a WhatsApp-inspired messaging application built with Next.js, React, TypeScript, PostgreSQL, and Socket.IO. The project keeps the original static prototype and assets while adding a database-backed application, authenticated APIs, and a responsive chat workspace.
 
-> **Project status:** The production app is deployed on Vercel and its Neon connection and initial schema migration are verified. Google sign-in is implemented; enable the Google provider and authorize the deployed domain in Firebase before using it. There are currently no automated test files.
+> **Project status:** The web app is deployed at [connectify-ui-mu.vercel.app](https://connectify-ui-mu.vercel.app). The production build, TypeScript check, and current unit tests pass. External integrations such as Cloudinary and the persistent realtime service must be configured and healthy for their features to work.
 
 ## Contents
 
@@ -28,35 +28,19 @@ Connectify is a WhatsApp-inspired messaging application built with Next.js, Reac
 - User discovery, contacts, privacy settings, block/report workflows, and notifications.
 - Exact phone-number discovery for verified users who opt in, with E.164 normalization and deduplicated direct conversations.
 - SMS verification uses Twilio Verify when configured; without provider credentials, phone discovery remains disabled rather than treating numbers as verified.
-- Text statuses with status view tracking.
+- Text, photo, and video statuses with privacy choices and 24-hour expiry.
 - Responsive chat workspace with theme preferences.
-- Signed, authenticated Cloudinary uploads and private attachment-download authorization.
+- Signed, authenticated Cloudinary uploads and private attachment/status-media access checks.
+- Direct one-to-one voice/video calls using WebRTC, with Socket.IO signaling.
 - Socket.IO presence, typing, delivery/read updates, and conversation events.
+- Installable PWA support with a web app manifest and service worker.
 - A retained copy of the original static HTML/CSS prototype and assets.
 
-Voice/video calling, media statuses, push notifications, and complete workspace UI for all message-management API actions are not implemented.
+Push notifications and complete workspace UI for all message-management API actions are not implemented. Calls require an active realtime service and browser media permissions; the current client uses STUN without a configured TURN relay, so some networks may not connect.
 
 ## Architecture
 
-```text
-Browser
-  ├── Next.js pages and client workspace
-  ├── Same-origin REST requests + HTTP-only session cookie
-  ├── Socket.IO connection using a short-lived token
-  └── Signed direct uploads to Cloudinary
-
-Next.js application
-  ├── App Router pages and API routes
-  ├── Authentication, validation, and authorization
-  ├── Drizzle ORM ───────────────> Neon PostgreSQL
-  ├── Cloudinary signing/access ─> Authenticated assets
-  └── Internal event publishing ─> Persistent Socket.IO service
-
-Persistent Socket.IO service
-  ├── Verifies short-lived token and active session
-  ├── Rechecks conversation membership
-  └── Broadcasts events to authorized conversation members
-```
+![Connectify architecture diagram](./docs/architecture.svg)
 
 ### Request and message flow
 
@@ -65,11 +49,12 @@ Persistent Socket.IO service
 3. Message changes are persisted before the web process attempts to publish a realtime event. Realtime delivery is best-effort; the REST response and database remain canonical.
 4. The separate Socket.IO service validates the short-lived token and active database session. It checks conversation membership before joins and event actions.
 5. The client uses REST responses as the source of truth and uses realtime events to refresh open views.
-6. For attachments, the app signs a restricted Cloudinary upload. A private application route checks conversation access before redirecting to a short-lived download URL.
+6. For attachments and status media, Next.js signs restricted Cloudinary uploads. The status-media route rechecks status expiry, visibility, and blocks before redirecting to a short-lived private URL.
+7. For calls, Socket.IO relays WebRTC offer/answer/ICE signaling between direct-chat members. After negotiation, audio/video travels peer-to-peer between browsers rather than through Vercel or the realtime service.
 
-The web application and realtime service are separate deployables. Vercel can host the Next.js application; the persistent Socket.IO process needs a separate Node.js host.
+The web application and realtime service are separate deployables. Vercel hosts the Next.js application; the persistent Socket.IO process needs a separate Node.js host.
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) and [SOCKET_EVENTS.md](./SOCKET_EVENTS.md) for additional flow and event details.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the architecture and detailed flows, and [SOCKET_EVENTS.md](./SOCKET_EVENTS.md) for signaling/event payloads.
 
 ## Repository layout
 
@@ -96,9 +81,9 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) and [SOCKET_EVENTS.md](./SOCKET_EVENTS.
 - Node.js 20.9 or later and npm.
 - Neon PostgreSQL for persisted accounts, conversations, and messages.
 - A strong private `AUTH_SECRET`.
-- Cloudinary for attachment/profile-photo upload features.
+- Cloudinary for attachment, profile-photo, and photo/video status uploads.
 - SMTP service for password-reset email.
-- A persistent Node.js host for Socket.IO if live events are required.
+- A persistent Node.js host for Socket.IO if live events and calls are required.
 
 ## Local development
 
@@ -180,7 +165,7 @@ API routes live under `src/app/api`. Authenticated routes use the HTTP-only sess
 | Chats and messages | `/api/chats`, `/api/chats/[conversationId]/messages`, `/api/chats/[conversationId]/settings`, `/api/messages/[messageId]`, and message reaction/forward/star routes |
 | Groups and discovery | `/api/groups`, `/api/groups/[conversationId]/members`, `/api/users/search` |
 | Profiles and settings | `/api/profile`, `/api/profile/photo`, `/api/settings` |
-| Status and notifications | `/api/status`, `/api/status/[statusId]/view`, `/api/notifications` |
+| Status and notifications | `/api/status`, `/api/status/[statusId]/view`, `/api/status/[statusId]/media`, `/api/notifications` |
 | Safety and storage | `/api/blocks`, `/api/reports`, `/api/uploads/signature`, `/api/attachments/[attachmentId]` |
 | Health and realtime auth | `/api/health`, `/api/realtime-token` |
 
@@ -190,7 +175,7 @@ See [API_DOCUMENTATION.md](./API_DOCUMENTATION.md) for methods, payload expectat
 
 The browser obtains a short-lived token from `/api/realtime-token` and connects to the public Socket.IO URL. The service validates the token and checks its session. Conversation membership is checked before joins and event actions.
 
-Implemented event families include conversation joins, typing indicators, messages, delivery/read receipts, conversation settings, notifications, and status updates. The current workspace uses REST to send messages; persisted message writes continue to work if realtime publishing is unavailable.
+Implemented event families include conversation joins, typing indicators, messages, delivery/read receipts, conversation settings, notifications, status updates, and direct-call signaling (`call:offer`, `call:answer`, `call:ice`, `call:end`). The current workspace uses REST to send messages; persisted message writes continue to work if realtime publishing is unavailable.
 
 The internal `/internal/broadcast` endpoint uses `REALTIME_SERVER_SECRET`. Keep it private and do not expose this secret to browsers or logs. `/health` on the realtime service is a liveness check, not a database-readiness check.
 
@@ -203,7 +188,7 @@ See [SOCKET_EVENTS.md](./SOCKET_EVENTS.md).
 - Protected routes verify sessions and conversation membership server-side.
 - Login, registration, and password-reset attempts use database-backed rate limits.
 - Uploads use signed authenticated Cloudinary assets and private downloads.
-- Search, profile fields, and status visibility apply privacy settings.
+- Search, profile fields, and status visibility apply privacy settings. Private status media is served only after the API rechecks status visibility, expiry, and block relationships.
 - Secrets belong in a deployment secret manager, never in source control or browser variables.
 
 Uploaded file metadata is checked, but this application does not independently scan file bytes for content signatures. Configure provider limits and consider additional file inspection before production use. This project has not undergone a penetration test or security certification. See [SECURITY.md](./SECURITY.md).
@@ -222,11 +207,12 @@ See [DEPLOYMENT.md](./DEPLOYMENT.md) for the full environment-variable and hosti
 
 - `npm run typecheck` passes.
 - `npm run lint` completes with non-blocking warnings, primarily for image optimization and navigation.
-- The production build completed on Vercel, and the deployed login page and Neon health endpoint were verified.
-- `npm test` includes phone-number normalization tests. Database-backed integration tests need an isolated test database.
-- The Neon connection and initial schema migration are configured. Cloudinary, SMTP, Twilio Verify, and the separate realtime service have not been configured.
+- The production Vercel deployment completed successfully. The production build includes the status-media API route.
+- `npm test` currently passes 12 unit tests for phone normalization and registration validation. Database-backed integration tests need an isolated test database.
+- Cloudinary credentials are required for photo/video statuses and file uploads. SMTP and Twilio Verify are optional integrations. Calls also require a healthy persistent realtime service and user-granted microphone/camera access. Production media and calls should be tested using two signed-in accounts before relying on them.
 - Firebase Google sign-in requires enabling the Google provider and adding the deployed domain to Firebase Authentication's authorized domains.
-- Voice/video calling, media statuses, push notifications, and some message-management UI actions remain incomplete.
+- The current WebRTC configuration uses STUN only; configure TURN credentials for more reliable calls across restrictive NAT/firewall networks.
+- Push notifications and some message-management UI actions remain incomplete.
 
 ## Further documentation
 

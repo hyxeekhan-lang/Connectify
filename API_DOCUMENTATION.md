@@ -40,10 +40,13 @@ Message history accepts optional `limit` (1–100) and `before` timestamp query 
 | GET | `/api/users/{userId}/photo` | Privacy-checked profile photo |
 | POST | `/api/groups` | Create a group with a name and optional member IDs |
 | GET, PATCH | `/api/groups/{conversationId}/members` | List members; add/remove/promote/demote/leave |
-| GET, POST, DELETE | `/api/status` | Read, create text status, or delete own status |
+| GET, POST, DELETE | `/api/status` | Read statuses, create text/photo/video status, or delete own status |
 | POST | `/api/status/{statusId}/view` | Record a visible status view |
+| GET | `/api/status/{statusId}/media` | Recheck visibility/expiry and redirect to a short-lived private media URL |
 
-Status posting currently supports text only; media status is not implemented.
+Create a status with `POST /api/status` using `{ "text": "optional caption", "visibility": "contacts", "media": { "publicId": "...", "fileName": "...", "mimeType": "image/jpeg", "sizeBytes": 12345 } }`. `media` is optional; a non-empty caption or media file is required. Photos and videos are limited to 25 MiB and must first be uploaded using the signed `/api/uploads/signature` flow. The server verifies Cloudinary ownership and actual file metadata before saving the status. Statuses expire after 24 hours.
+
+The `GET /api/status` response includes `kind` (`text`, `image`, or `video`) and a same-origin `mediaUrl` when media is attached. The media route checks authentication, expiration, status visibility, and blocks on every request before issuing a short-lived Cloudinary redirect. It does not expose the Cloudinary storage key in the status list.
 
 ## Profile, settings, storage, and safety
 
@@ -60,8 +63,10 @@ Status posting currently supports text only; media status is not implemented.
 | POST | `/api/reports` | Submit a report |
 | GET, PATCH | `/api/notifications` | List and mark notifications read |
 
+Voice/video call signaling is handled by the Socket.IO events documented in [SOCKET_EVENTS.md](./SOCKET_EVENTS.md); call audio/video is WebRTC peer-to-peer rather than an API upload.
+
 Realtime delivery is best-effort: message writes remain persisted when the Socket.IO service is unavailable. The API response includes a `realtime` result for message sends.
 
 ## Validation status
 
-The routes have not been exercised against a configured database or external provider. Route contracts and error behavior must be confirmed by integration tests after dependencies and test services are available.
+Type-check, unit tests, and production builds pass. Status upload and call flows still require integration testing with configured Cloudinary/realtime services and two signed-in accounts.

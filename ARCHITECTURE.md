@@ -1,29 +1,52 @@
-# Architecture
+# Architecture and Feature Flows
 
-## Current design
+![Connectify architecture diagram](./docs/architecture.svg)
 
-- **Web application:** Next.js App Router with React and TypeScript. Server-rendered page entry points call authenticated server helpers; interactive workspace behavior lives in client components.
-- **Database:** Neon PostgreSQL through `@neondatabase/serverless` and Drizzle ORM. Application objects are scoped to the `connectify` PostgreSQL schema.
-- **Authentication:** random opaque session tokens are stored as SHA-256 hashes in `connectify.user_sessions`; browser cookies are HTTP-only, SameSite=Lax, and Secure in production. Passwords use bcrypt.
-- **Realtime:** a standalone Node.js Socket.IO service runs as a persistent process. It validates short-lived JWTs and checks that the associated session remains active. Events are emitted only to current conversation members.
-- **Attachments:** the web app signs restricted Cloudinary upload parameters. Files use authenticated delivery and an application download route checks conversation membership before creating a short-lived URL.
+## Components
 
-## Request flow
+- **Browser:** Next.js client workspace, HTTP-only session cookie, WebSocket signaling client, and WebRTC peer connection.
+- **Vercel web app:** Next.js App Router pages and API routes. It authenticates users, validates requests, enforces access rules, and coordinates database, storage, and realtime operations.
+- **Neon PostgreSQL:** durable accounts, sessions, conversations, messages, settings, and status metadata, accessed through Drizzle ORM.
+- **Render realtime service:** persistent Socket.IO process. It verifies short-lived realtime tokens and active sessions, checks conversation membership, and relays authorized events.
+- **Cloudinary:** authenticated private storage for attachments, profile images, and status photos/videos.
 
-1. The browser sends same-origin requests to Next.js API routes with its session cookie.
-2. The route authenticates the user, validates input, authorizes membership, and performs database work.
-3. Message changes are persisted before the web process attempts to publish a realtime event.
-4. The realtime process rechecks conversation membership and emits to active member user rooms.
-5. The client treats REST responses as canonical; realtime events update open views and reload chat summaries.
+The web app and realtime service are separate deployables. Vercel hosts the web app; the persistent Socket.IO process runs on a Node.js host such as Render.
 
-## Operational boundary
+## Sign-in and request flow
 
-The Next.js app and Socket.IO service are separate deployables. Configure `REALTIME_SERVER_URL` for server-to-server publishing and `NEXT_PUBLIC_REALTIME_URL` for browser connections. They may point to different internal/public URLs. The realtime service needs the same `DATABASE_URL` and `AUTH_SECRET` as the web app, plus the shared `REALTIME_SERVER_SECRET`.
+1. The browser sends same-origin REST requests with its HTTP-only session cookie.
+2. The Next.js route authenticates the session, validates input, checks permissions, and uses Drizzle to read or write Neon.
+3. For realtime events, the browser requests a short-lived token from `/api/realtime-token` and connects to the configured Socket.IO service.
+4. The service validates the token and active session. It rechecks conversation membership for joins and events before sending data to authorized user rooms.
+5. REST/database responses remain canonical for persisted data; realtime events update open views and presence.
 
-The Drizzle schema is provisional until it is compared against a safe export of the existing database. Do not apply a migration to production based on this code alone.
+## Photo/video status flow
 
-## Known gaps
+1. The user selects one supported photo or video (up to 25 MiB), optionally adds a caption, and chooses status visibility.
+2. The browser requests a restricted authenticated upload signature from `/api/uploads/signature`, then uploads directly to Cloudinary.
+3. `POST /api/status` verifies the Cloudinary asset owner, file type, and size before storing a status row with its type, private storage key, visibility, and 24-hour expiry.
+4. `GET /api/status` returns visible status metadata and an application-owned media route, not a Cloudinary storage key.
+5. When a viewer loads media, `/api/status/{statusId}/media` checks authentication, expiry, visibility, and block relationships. It then redirects to a short-lived private Cloudinary URL.
+6. Deleting a status removes its database row. The private media route no longer grants access to it.
 
-- No automated test files or integration tests are present. Typecheck and lint have been run; the production build and unauthenticated page smoke check succeeded from an E-drive validation copy.
-- No production database, SMTP, Cloudinary, or persistent realtime service has been configured.
-- Status media, voice/video calls, push notifications, and complete UI coverage for all message actions are not implemented.
+## Voice/video call flow
+
+1. A user starts a voice or video call from a direct conversation. The browser checks that the realtime socket is connected and requests microphone (and, for video, camera) access.
+2. The caller creates a WebRTC peer connection and sends a `call:offer` over Socket.IO. The realtime service checks membership and the recipient's incoming-call setting.
+3. The recipient accepts, grants the required media permissions, installs the offer, and sends a `call:answer`.
+4. Both browsers exchange ICE candidates over `call:ice`. The client queues candidates received before the remote session description is installed.
+5. Once negotiated, audio/video flows directly between the browsers. The realtime service carries signaling, not the media stream. `call:end` closes the peer connection and releases local media tracks.
+
+Calls are one-to-one; group calls are not implemented. The client currently uses a public STUN server without TURN credentials, so some networks behind restrictive NAT/firewalls may not establish a connection. HTTPS and browser media permissions are required.
+
+## Security boundaries
+
+- Passwords are bcrypt-hashed; session cookies are HTTP-only and session tokens are stored hashed.
+- Mutating browser requests use same-origin checks, and server routes re-authorize the requested resource.
+- Status privacy is enforced on both the status list and media redirect route. A previously obtained short-lived media URL can remain usable until it expires.
+- Cloudinary uploads use signed, authenticated assets and are checked against the current user's ownership before status creation.
+- Socket.IO events are authorized against current membership; `REALTIME_SERVER_SECRET` is private to the web/realtime service boundary.
+
+## Operations and verification
+
+Production web URL: [https://connectify-ui-mu.vercel.app](https://connectify-ui-mu.vercel.app). Configure Cloudinary credentials for uploads and a healthy persistent realtime service for live events and calls. Type-check, the 12 current unit tests, and the production build pass; lint completes with existing non-blocking warnings. End-to-end media and calls still need testing with configured providers and two signed-in accounts.

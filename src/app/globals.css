@@ -86,6 +86,15 @@ button {
   font-weight: 800;
 }
 
+.auth-logo svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 6;
+}
+
 .auth-card h1 {
   margin: 0;
   text-align: center;
@@ -776,6 +785,592 @@ button {
   .phone-number-input {
     padding: 0 8px;
     font-size: 13px;
+  }
+}
+
+.connectify-exact-login {
+  position: relative;
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0;
+  background: linear-gradient(120deg, #e6f8f1, #f6fafc 50%, #eef6f9);
+  color: #0b1226;
+  font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+.connectify-exact-login .bg {
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.connectify-exact-login .wrap {
+  z-index: 1;
+  flex: none;
+  margin: auto;
+}
+
+.connectify-exact-login .card {
+  position: relative;
+  width: 1114px;
+  height: 739px;
+  overflow: hidden;
+  transform-origin: top left;
+  border: 2px solid #fff;
+  border-radius: 32px;
+  background: #fff;
+  box-shadow: 0 20px 60px rgb(30 70 80 / 16%);
+}
+
+.connectify-exact-login .shape {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.connectify-exact-login .left {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 555px;
+  padding: 47px 60px;
+}
+
+.connectify-exact-login .brand {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.8px;
+}
+
+.connectify-exact-login .logo {
+  display: grid;
+  width: 71px;
+  height: 71px;
+  place-items: center;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #14b981, #07875c);
+}
+
+.connectify-exact-login h1 {
+  margin: 25px 0 0;
+  font-size: 52px;
+  letter-spacing: -1.6px;
+  white-space: nowrap;
+}
+
+.connectify-exact-login h1 em {
+  color: #0a9d6c;
+  font-style: normal;
+}
+
+.connectify-exact-login .lead {
+  margin: 10px 0 0;
+  color: #55617a;
+  font-size: 22px;
+  line-height: 31px;
+}
+
+.connectify-exact-login .art {
+  position: absolute;
+  top: 300px;
+  left: 0;
+  width: 555px;
+  height: 299px;
+}
+
+.connectify-exact-login .feat {
+  position: absolute;
+  top: 598px;
+  left: 30px;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connectify-exact-login .feat li {
+  display: flex;
+  width: 158px;
+  height: 74px;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #0a9d6c;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.connectify-exact-login .feat li + li {
+  border-left: 1px solid #a9d9c8;
+}
+
+.connectify-exact-login .feat span {
+  color: #17323a;
+}
+
+.connectify-exact-login .right {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 555px;
+  padding: 0 41px 0 57px;
+}
+
+.connectify-exact-login .top {
+  position: absolute;
+  top: 41px;
+  right: 33px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #2c3750;
+  font-size: 16px;
+}
+
+.connectify-exact-login a {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #0a9d6c;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.connectify-exact-login a:hover {
+  text-decoration: underline;
+}
+
+.connectify-exact-login h2 {
+  margin: 93px 0 0;
+  font-size: 46px;
+  letter-spacing: -1.2px;
+  line-height: 56px;
+}
+
+.connectify-exact-login .sub {
+  margin: 6px 0 0;
+  color: #55617a;
+  font-size: 21px;
+}
+
+.connectify-exact-login label.t {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 32px 0 10px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.connectify-exact-login label.t.p {
+  margin-top: 22px;
+}
+
+.connectify-exact-login .field {
+  display: flex;
+  height: 59px;
+  align-items: center;
+  gap: 18px;
+  padding: 0 20px;
+  border: 1.5px solid #cbd8f3;
+  border-radius: 14px;
+  background: #e8efff;
+  transition: 0.2s;
+}
+
+.connectify-exact-login .field:focus-within {
+  border-color: #0a9d6c;
+  box-shadow: 0 0 0 4px rgb(10 157 108 / 13%);
+}
+
+.connectify-exact-login .field > svg {
+  flex: none;
+}
+
+.connectify-exact-login .field input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #0b1226;
+  font-family: inherit;
+  font-size: 18px;
+}
+
+.connectify-exact-login .eye {
+  display: flex;
+  flex: none;
+  border: 0;
+  background: none;
+  color: #55617a;
+}
+
+.connectify-exact-login .eye:hover {
+  color: #0a9d6c;
+}
+
+.connectify-exact-login .login-error {
+  margin: 8px 0 0;
+  color: #d13438;
+  font-size: 13px;
+}
+
+.connectify-exact-login .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 20px;
+  font-size: 16px;
+}
+
+.connectify-exact-login .check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #2c3750;
+  cursor: pointer;
+}
+
+.connectify-exact-login .check input {
+  width: 21px;
+  height: 21px;
+  accent-color: #0a9d6c;
+}
+
+.connectify-exact-login .btn {
+  display: flex;
+  width: 100%;
+  height: 62px;
+  align-items: center;
+  justify-content: center;
+  gap: 17px;
+  border-radius: 31px;
+  font-family: inherit;
+  font-size: 22px;
+  font-weight: 700;
+  transition: 0.2s;
+}
+
+.connectify-exact-login .btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgb(10 120 85 / 20%);
+}
+
+.connectify-exact-login .btn:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.connectify-exact-login .btn.main {
+  margin-top: 19px;
+  border: 0;
+  background: linear-gradient(100deg, #17cf8e, #078a62);
+  color: #fff;
+}
+
+.connectify-exact-login .or {
+  display: flex;
+  align-items: center;
+  gap: 19px;
+  margin: 20px 0 15px;
+  color: #3b465c;
+  font-size: 16px;
+}
+
+.connectify-exact-login .or::before,
+.connectify-exact-login .or::after {
+  height: 1px;
+  flex: 1;
+  background: #cfd6df;
+  content: "";
+}
+
+.connectify-exact-login .btn.alt {
+  height: 59px;
+  border: 1.5px solid #dde2ea;
+  background: #fff;
+  color: #0b1226;
+  font-size: 18px;
+}
+
+.connectify-exact-login .note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 20px 0 0;
+  color: #3b465c;
+  font-size: 14px;
+  text-align: center;
+}
+
+.connectify-exact-login .note svg {
+  flex: none;
+  color: #0a9d6c;
+}
+
+.connectify-exact-login .float {
+  animation: connectify-login-float 4s ease-in-out infinite;
+}
+
+.connectify-exact-login .f2 {
+  animation-delay: -2s;
+}
+
+@keyframes connectify-login-float {
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@media (max-width: 760px) {
+  .connectify-exact-login {
+    display: block;
+    padding: 16px;
+  }
+
+  .connectify-exact-login .wrap {
+    width: 100% !important;
+    height: auto !important;
+  }
+
+  .connectify-exact-login .card {
+    width: 100%;
+    max-width: 520px;
+    height: auto;
+    margin: auto;
+  }
+
+  .connectify-exact-login .shape,
+  .connectify-exact-login .art,
+  .connectify-exact-login .feat {
+    display: none;
+  }
+
+  .connectify-exact-login .left,
+  .connectify-exact-login .right {
+    position: static;
+    width: 100%;
+  }
+
+  .connectify-exact-login .left {
+    padding: 28px 24px;
+    background: #d7f8ea;
+  }
+
+  .connectify-exact-login .brand {
+    font-size: 26px;
+  }
+
+  .connectify-exact-login .logo {
+    width: 56px;
+    height: 56px;
+  }
+
+  .connectify-exact-login h1 {
+    margin-top: 20px;
+    font-size: 34px;
+    white-space: normal;
+  }
+
+  .connectify-exact-login .lead {
+    font-size: 16px;
+    line-height: 24px;
+  }
+
+  .connectify-exact-login .lead br {
+    display: none;
+  }
+
+  .connectify-exact-login .right {
+    padding: 22px 20px 28px;
+  }
+
+  .connectify-exact-login .top {
+    position: static;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    font-size: 14px;
+  }
+
+  .connectify-exact-login h2 {
+    margin-top: 20px;
+    font-size: 36px;
+  }
+
+  .connectify-exact-login .sub {
+    font-size: 16px;
+  }
+
+  .connectify-exact-login .row {
+    flex-wrap: wrap;
+    font-size: 14px;
+  }
+
+  .connectify-exact-login .note {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .connectify-exact-login .left {
+    padding: 28px 24px;
+  }
+
+  .connectify-exact-login .right {
+    padding: 22px 20px 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connectify-exact-login .float {
+    animation: none;
+  }
+}
+
+.connectify-exact-login .eye svg {
+  width: 22px;
+  height: 22px;
+}
+
+.pwa-install-prompt {
+  position: fixed;
+  z-index: 1000;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: end;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  color: #172a2d;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+.pwa-install-prompt--sidebar {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  justify-items: stretch;
+  width: 100%;
+  max-width: 100%;
+}
+
+.pwa-install-action {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 24px;
+  background: linear-gradient(100deg, #17bd86, #078a62);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgb(23 65 51 / 22%);
+}
+
+.pwa-install-prompt--sidebar .pwa-install-action {
+  width: 100%;
+  justify-content: flex-start;
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.pwa-install-action:hover {
+  filter: brightness(0.95);
+}
+
+.pwa-install-action svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.pwa-install-help {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: min(280px, calc(100vw - 32px));
+  margin: 0 0 8px;
+  padding: 11px 12px;
+  border: 1px solid #d6e8e0;
+  border-radius: 13px;
+  background: rgb(255 255 255 / 97%);
+  box-shadow: 0 12px 32px rgb(23 65 51 / 16%);
+  color: #55617a;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.pwa-install-prompt--sidebar .pwa-install-help {
+  width: 100%;
+}
+
+.pwa-install-help span {
+  flex: 1;
+}
+
+.pwa-install-help button {
+  flex: none;
+  padding: 0 2px;
+  background: transparent;
+  color: #667781;
+  font-size: 18px;
+  line-height: 1;
+}
+
+@media (max-width: 480px) {
+  .pwa-install-prompt:not(.pwa-install-prompt--sidebar) {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .pwa-install-action {
+    min-height: 38px;
+    padding: 0 12px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .pwa-install-prompt--sidebar {
+    justify-items: center;
+  }
+
+  .pwa-install-prompt--sidebar .pwa-install-action {
+    width: 42px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .pwa-install-prompt--sidebar .pwa-install-action span {
+    display: none;
+  }
+
+  .pwa-install-prompt--sidebar .pwa-install-help {
+    position: absolute;
+    bottom: 0;
+    left: calc(100% + 10px);
+    width: min(280px, calc(100vw - 100px));
   }
 }
 

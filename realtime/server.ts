@@ -402,7 +402,13 @@ io.on("connection", async (socket) => {
           if (memberId === client.data.userId) continue;
           const [setting] = await getDatabase().select({ allowIncomingCalls: userSettings.allowIncomingCalls })
             .from(userSettings).where(eq(userSettings.userId, memberId)).limit(1);
-          if (setting?.allowIncomingCalls === false) continue;
+          if (setting?.allowIncomingCalls === false) {
+            io.to(`user:${client.data.userId}`).emit("call:end", {
+              ...payload.data,
+              reason: "unavailable"
+            });
+            continue;
+          }
           io.to(`user:${memberId}`).emit(event, {
             ...payload.data,
             callerId: client.data.userId

@@ -22,11 +22,11 @@
 
 ## Realtime service
 
-The Socket.IO service is hosted separately from Vercel because serverless functions do not provide a persistent WebSocket process. The current service is `https://connectify-realtime.onrender.com`, configured from `render.yaml` on Render's free plan. Free instances may spin down while idle.
+The Socket.IO service is hosted separately from Vercel because serverless functions do not provide a persistent WebSocket process. The configured service is `https://connectify-realtime.onrender.com`, defined in `render.yaml`. Free instances may spin down while idle, so the first connection after inactivity can take longer.
 
-Set the Neon `DATABASE_URL` directly in the Render service's environment settings. The service also requires `APP_ORIGIN=https://connectify-ui-mu.vercel.app`, `REALTIME_SERVER_SECRET`, `REALTIME_AUTH_SECRET`, and `REALTIME_PORT=10000`. The two realtime secrets are separate from the app's `AUTH_SECRET` and must match between Render and Vercel. Vercel's realtime URLs and shared secrets are configured for this service.
+The service needs the Neon `DATABASE_URL`, `APP_ORIGIN=https://connectify-ui-mu.vercel.app`, `REALTIME_SERVER_SECRET`, `REALTIME_AUTH_SECRET`, and `REALTIME_PORT=10000`. The two realtime secrets are separate from the app's `AUTH_SECRET` and must match between Render and Vercel. Keep the Render service's deployment healthy and verify its `/health` endpoint after deploying backend changes.
 
-The Render service will not become healthy until its Neon `DATABASE_URL` has been added. Expose only the Socket.IO port and `/health` endpoint as required; protect `/internal/broadcast` with network policy in addition to its bearer secret.
+Expose only the Socket.IO port and `/health` endpoint as required; protect `/internal/broadcast` with network policy in addition to its bearer secret. Vercel and Render are separate deployables: a Vercel deployment does not update the realtime service.
 
 ## Environment variables
 
@@ -45,4 +45,4 @@ The Render service will not become healthy until its Neon `DATABASE_URL` has bee
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Web | Private file storage |
 | `SMTP_URL`, `MAIL_FROM` | Web | Password-reset email |
 
-The web app is deployed on Vercel and its Neon connection has passed the health check. Firebase Google sign-in requires enabling the Google provider and authorizing the deployed domain. Phone discovery requires Twilio Verify configuration and per-account phone verification. Cloudinary and SMTP still need production credentials. The Render realtime service is provisioned, but needs its Neon `DATABASE_URL` before it is healthy.
+The web app is deployed at `https://connectify-ui-mu.vercel.app`. Firebase Google sign-in requires enabling the Google provider and authorizing the deployed domain. Phone discovery requires Twilio Verify configuration and per-account phone verification. Photo/video statuses and file uploads require Cloudinary credentials; password reset email requires SMTP. One-to-one calls require a healthy realtime service, microphone/camera permission, and HTTPS. The current WebRTC configuration uses STUN only; add TURN for networks where direct connectivity is blocked.

@@ -14,7 +14,7 @@ The current Drizzle models cover:
 - Messages: `messages`, `message_receipts`, `hidden_messages`, `starred_messages`, `attachments`, `reactions`
 - Safety and activity: `blocked_users`, `reports`, `notifications`, `statuses`, `status_views`
 
-Relationships and constraints are declared in `src/lib/db/schema.ts`. The schema uses UUID identifiers, foreign keys, unique indexes, enums, and timestamps. Messages store nullable text so deletion-for-everyone can preserve a tombstone; attachments are stored as authenticated Cloudinary asset identifiers.
+Relationships and constraints are declared in `src/lib/db/schema.ts`. The schema uses UUID identifiers, foreign keys, unique indexes, enums, and timestamps. Messages store nullable text so deletion-for-everyone can preserve a tombstone; attachments and photo/video statuses store authenticated Cloudinary asset identifiers, while status media type, audience, and expiry stay in PostgreSQL.
 
 ## Migration workflow
 
